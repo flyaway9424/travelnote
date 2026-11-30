@@ -912,7 +912,7 @@ function computeLedger(trip) {
     const give = (n, v) => { (out.members[n] || (out.members[n] = { paid: 0, share: 0 })).share += v; };
     // 금액을 직접 나눈 지출: 적은 사람은 그 금액(통화 비율대로 원화로 환산), 나머지는 빈 칸인 사람들이 똑같이 나눔
     const fixed = {}; let used = 0;
-    if (x.shares && amt > 0) for (const n of split) { const v = +x.shares[n]; if (v > 0) { fixed[n] = Math.min(r.krw - used, Math.round(r.krw * v / amt)); used += fixed[n]; } }
+    if (x.shares && amt > 0) for (const n of split) { const v = x.shares[n] == null ? NaN : +x.shares[n]; if (v >= 0) { fixed[n] = Math.min(r.krw - used, Math.round(r.krw * v / amt)); used += fixed[n]; } }
     const rest = split.filter(n => !(n in fixed)), left = r.krw - used;
     for (const n in fixed) give(n, fixed[n]);
     if (rest.length) {
@@ -2357,7 +2357,7 @@ function sheetExpense(t, id) {
       const hint = () => {
         if (!d.shareOn) { shHint.textContent = ''; return; }
         const total = parseNum(d.amount) || 0, on = who(), vals = on.map(n => parseNum(d.shares[n]) || 0), sum = vals.reduce((p, q) => p + q, 0);
-        const blank = on.filter((n, i) => !(vals[i] > 0)), auto = blank.length && total > sum ? (total - sum) / blank.length : 0;
+        const blank = on.filter(n => !(parseNum(d.shares[n]) >= 0)), auto = blank.length && total > sum ? (total - sum) / blank.length : 0;
         shHint.textContent = !(total > 0) ? '위에서 총 금액을 먼저 넣어 주세요.' : sum > total + 0.005 ? '적은 금액의 합이 총액보다 커요.'
           : blank.length ? `남은 ${nf(total - sum, 2)}${unit()}은 ${blank.join(', ')}이(가) ${nf(auto, 2)}${unit()}씩 나눠요.` : Math.abs(sum - total) > 0.005 ? `모두 적으면 합이 총액과 같아야 해요 (차이 ${nf(total - sum, 2)}${unit()}).` : '';
         $$('.sp-amt em', root).forEach(e => { e.textContent = unit(); });
@@ -2412,7 +2412,7 @@ function sheetExpense(t, id) {
       let shares = null;
       if (multi && d.shareOn) {
         const on = d.split.length ? d.split : t.members; shares = {}; let sum = 0;
-        for (const n of on) { const v = parseNum(d.shares[n]); if (v > 0) { shares[n] = v; sum += v; } }
+        for (const n of on) { const v = parseNum(d.shares[n]); if (v >= 0) { shares[n] = v; sum += v; } }
         const cnt = Object.keys(shares).length;
         if (!cnt) shares = null;
         else if (sum > a + 0.005) { toast('적은 금액의 합이 총액보다 커요.'); return; }
