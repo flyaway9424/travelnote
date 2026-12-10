@@ -781,6 +781,11 @@ body{-webkit-font-smoothing:antialiased}
 .bank-chk input{width:22px;height:22px;margin-top:1px;accent-color:var(--green)}
 .bank-chk small{display:block;margin-top:2px;font-weight:400;color:var(--ink-2)}
 .settle-ta{width:100%;min-height:42vh;margin-top:8px;font-size:.9rem;line-height:1.5}
+.sum-sep{margin-top:2px;font-size:.78rem;color:var(--ink-2)}
+.sum-sep .link{font-size:inherit;padding:0}
+.tag-sep{padding:0 6px;border:1px solid var(--line);border-radius:999px;font-size:.72rem;font-weight:600;color:var(--ink-2)}
+.bars li.pick{cursor:pointer}
+.cat-h{display:flex;align-items:center;gap:8px}.cat-h small{margin-left:auto;font-weight:400;color:var(--ink-2)}
 </style>
 </head>
 <body>
@@ -858,7 +863,7 @@ function computeLedger(trip) {
     lots[e.id] = L;
   }
 
-  const out = { exp: {}, lots, pools: [], total: 0, byKind: { cash: 0, live: 0, home: 0 }, byCat: {}, byCur: {}, byDay: {}, members: {}, transfers: [], shortCount: 0, settled: 0 };
+  const out = { exp: {}, lots, pools: [], total: 0, byKind: { cash: 0, live: 0, home: 0 }, byCat: {}, byCur: {}, byDay: {}, sep: { total: 0, byCat: {}, byDay: {} }, members: {}, transfers: [], shortCount: 0, settled: 0 };
   for (const m of members) out.members[m] = { paid: 0, share: 0 };
 
   for (const x of [...(trip.expenses || [])].sort(byOrd)) {
@@ -897,18 +902,25 @@ function computeLedger(trip) {
     }
     out.exp[x.id] = r;
 
-    out.total += r.krw;
-    out.byKind[r.kind] += r.krw;
-    const cat = x.cat || '기타';
-    out.byCat[cat] = (out.byCat[cat] || 0) + r.krw;
-    const bc = out.byCur[x.cur] || (out.byCur[x.cur] = { amount: 0, krw: 0 });
-    bc.amount = r6(bc.amount + amt); bc.krw += r.krw;
-    const d = out.byDay[x.date || ''] || (out.byDay[x.date || ''] = { krw: 0, cur: {} });
-    d.krw += r.krw; d.cur[x.cur] = r6((d.cur[x.cur] || 0) + amt);
+    const cat = x.cat || '기타', sep = isSep(x);
+    if (sep) {   // 따로 계산 분류: 지금까지 쓴 돈·통계에는 넣지 않고 따로 모은다
+      out.sep.total += r.krw; out.sep.byCat[cat] = (out.sep.byCat[cat] || 0) + r.krw;
+      out.sep.byDay[x.date || ''] = (out.sep.byDay[x.date || ''] || 0) + r.krw;
+    } else {
+      out.total += r.krw;
+      out.byKind[r.kind] += r.krw;
+      out.byCat[cat] = (out.byCat[cat] || 0) + r.krw;
+      const bc = out.byCur[x.cur] || (out.byCur[x.cur] = { amount: 0, krw: 0 });
+      bc.amount = r6(bc.amount + amt); bc.krw += r.krw;
+      const d = out.byDay[x.date || ''] || (out.byDay[x.date || ''] = { krw: 0, cur: {} });
+      d.krw += r.krw; d.cur[x.cur] = r6((d.cur[x.cur] || 0) + amt);
+    }
 
     const payer = x.payer || members[0];
     (out.members[payer] || (out.members[payer] = { paid: 0, share: 0 })).paid += r.krw;
-    const split = (x.split && x.split.length) ? x.split : members;
+    // 따로 계산 분류는 같이 쓴 사람을 직접 고르지 않았으면(수기나눔 포함) 낸 사람이 전부 부담
+    const explicit = (x.split && x.split.length) || (x.shares && Object.keys(x.shares).length);
+    const split = (x.split && x.split.length) ? x.split : (sep && !explicit ? [payer] : members);
     const give = (n, v) => { (out.members[n] || (out.members[n] = { paid: 0, share: 0 })).share += v; };
     // 금액을 직접 나눈 지출: 적은 사람은 그 금액(통화 비율대로 원화로 환산), 나머지는 빈 칸인 사람들이 똑같이 나눔
     const fixed = {}; let used = 0;
@@ -978,6 +990,15 @@ const IC = {
   gear: svgI('<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>'),
 };
 const CAT_C = { 식비: '#C86D51', 카페: '#8C6A4F', 교통: '#4A7C9B', 숙박: '#7B6A8F', 쇼핑: '#A8646F', 관광: '#4F7D6B', 기타: '#857C70' };
+// ----- 따로 계산하는 분류: 내 소비 합계·통계에서 빠지고, 정산에서는 낸 사람이 부담 (같이 쓴 사람을 직접 고르면 그 사람들과 정산) -----
+const SEP_CATS = [['gift', '기념품·선물'], ['proxy', '대리구매']], SEP_DEF = { gift: true, proxy: false };
+const isSep = x => SEP_CATS.some(c => c[1] === x.cat);
+const sepOf = t => ({ ...SEP_DEF, ...(t.sep || {}) });                       // 설정값이 없는 예전 여행은 기본값(기념품·선물 켬, 대리구매 끔)
+const catsFor = (t, keep) => [...CATS, ...SEP_CATS.filter(([id, name]) => sepOf(t)[id] || name === keep).map(c => c[1])];
+CAT_C['기념품·선물'] = '#B0793A'; CAT_C['대리구매'] = '#6B7F8E';
+CAT_ICON['기념품·선물'] = '🎁'; CAT_ICON['대리구매'] = '🧾';
+IC['기념품·선물'] = svgI('<rect x="3.5" y="8" width="17" height="4.5" rx="1"/><path d="M12 8v13M5 12.5V21h14v-8.5M8.6 8C6.2 8 6.2 4.5 8.6 4.5 10.8 4.5 12 8 12 8s1.2-3.5 3.4-3.5C17.8 4.5 17.8 8 15.4 8"/>');
+IC['대리구매'] = svgI('<path d="M5 8h14l-1.5 11h-11L5 8z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/><path d="M9.5 13.5h5M12.5 11.5l2 2-2 2"/>');
 const catIc = (c, sm) => `<span class="cat-ic${sm ? ' sm' : ''}" style="--cc:${CAT_C[c] || CAT_C.기타}">${IC[c] || IC.기타}</span>`;
 const MARK = '<svg class="mark" viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="230" fill="#4F6D5A"/><path d="M292 716 C 292 560, 452 580, 512 512 S 732 452, 732 300" fill="none" stroke="#FFFCF5" stroke-width="58" stroke-linecap="round"/><circle cx="292" cy="716" r="60" fill="#4F6D5A" stroke="#FFFCF5" stroke-width="38"/><circle cx="512" cy="512" r="40" fill="#4F6D5A" stroke="#FFFCF5" stroke-width="30"/><circle cx="732" cy="300" r="92" fill="#C86D51" stroke="#FFFCF5" stroke-width="30"/></svg>';
 const TZS = [['Asia/Seoul', '서울'], ['Asia/Tokyo', '일본'], ['Asia/Shanghai', '중국'], ['Asia/Taipei', '대만'], ['Asia/Hong_Kong', '홍콩/마카오'],
@@ -1085,7 +1106,7 @@ function armConfirm(btn, label, fn) {
 }
 
 // ===== 상태 =====
-const S = { trips: {}, tripId: null, tab: 'money', mview: 'list', ready: false, openExp: null, caps: { assets: null, sample: null, sampleImg: false, downloads: null } };
+const S = { trips: {}, tripId: null, tab: 'money', mview: 'list', statCat: '', ready: false, openExp: null, caps: { assets: null, sample: null, sampleImg: false, downloads: null } };
 const PREF_KEY = 'travelnote:ui';
 try { Object.assign(S, JSON.parse(localStorage.getItem(PREF_KEY)) || {}); } catch {}
 function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ tripId: S.tripId, tab: S.tab, mview: S.mview })); } catch {} }
@@ -1136,13 +1157,14 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function newTrip(o = {}) {
   return { id: uid('t_'), name: o.name || '새 여행', start: o.start || '', end: o.end || '', home: 'KRW', curs: o.curs || ['JPY'], tz: o.tz || 'Asia/Tokyo',
-    budget: o.budget || 0, members: o.members || ['나'], exchanges: [], expenses: [], plans: [], notes: [], checklist: [], diary: [], lastRate: {},
+    budget: o.budget || 0, sep: { ...SEP_DEF }, members: o.members || ['나'], exchanges: [], expenses: [], plans: [], notes: [], checklist: [], diary: [], lastRate: {},
     createdAt: Date.now(), updatedAt: Date.now() };
 }
 function normTrip(t) {
   for (const k of ['curs', 'members', 'exchanges', 'expenses', 'plans', 'notes', 'checklist', 'diary', 'flights', 'stays', 'packs', 'settles']) if (!Array.isArray(t[k])) t[k] = [];
   if (!t.members.length) t.members = ['나'];
   t.home = t.home || 'KRW'; t.lastRate = t.lastRate || {};
+  t.sep = { ...SEP_DEF, ...(t.sep || {}) };   // 설정값이 없는 예전 여행도 기본값으로 채운다
   return t;
 }
 function demoTrip() {
@@ -1295,13 +1317,17 @@ function tabMoney(t, L) {
   const v = S.mview;
   const fx = t.curs.length || t.exchanges.length;
   const fxs = Object.entries(L.byCur).filter(([c]) => c !== t.home).map(([c, x]) => money(x.amount, c)).join(', ');
-  return `<div class="sum-bar"><div class="sum-main"><span class="sum-lbl">지금까지 쓴 돈</span><b class="sum-total">${won(L.total)}</b>${fxs ? `<span class="sum-fx">${fxs}</span>` : ''}</div>
+  return `<div class="sum-bar"><div class="sum-main"><span class="sum-lbl">지금까지 쓴 돈</span><b class="sum-total">${won(L.total)}</b>${fxs ? `<span class="sum-fx">${fxs}</span>` : ''}${sepLine(L)}</div>
       <div class="sum-acts"><button class="btn primary" data-act="addExp">지출 기록</button>${fx ? '<button class="btn" data-act="addEx">환전</button>' : ''}</div></div>` +
     summaryHtml(t, L) +
     (fx ? walletHtml(t, L) : '') +
     `<div class="seg sub" role="tablist">${[['list', '내역'], ['stats', '통계'], ['settle', L.settled && !L.transfers.length ? '정산 ✓' : '정산']].map(([k, l]) =>
       `<button role="tab" aria-selected="${v === k}" data-act="mview" data-v="${k}">${l}</button>`).join('')}</div>` +
     (v === 'stats' ? statsHtml(t, L) : v === 'settle' ? settleHtml(t, L) : moneyBar(t) + listHtml(t, L));
+}
+function sepLine(L) {   // 예: 따로 계산 · 기념품·선물 120,000원 (누르면 그 분류 목록)
+  const rows = SEP_CATS.map(c => c[1]).filter(n => L.sep.byCat[n] > 0);
+  return rows.length ? `<span class="sum-sep">따로 계산 · ${rows.map(n => `<button type="button" class="link" data-act="statCat" data-cat="${esc(n)}">${esc(n)} ${won(L.sep.byCat[n])}</button>`).join(' · ')}</span>` : '';
 }
 function summaryHtml(t, L) {
   const b = +t.budget || 0;
@@ -1363,8 +1389,9 @@ function listHtml(t, L) {
       if (!day.krw) day = null;
     }
     const fx = day ? Object.entries(day.cur).filter(([c]) => c !== t.home).map(([c, a]) => money(a, c)).join(', ') : '';
+    const sepDay = sp ? [...new Set(g[k].map(it => it.x.date || ''))].reduce((a, d) => a + (L.sep.byDay[d] || 0), 0) : (L.sep.byDay[k] || 0);
     const rows = g[k].sort(sp ? (a, b) => (b.x.date || '').localeCompare(a.x.date || '') || byOrd(a.x, b.x) : (a, b) => byOrd(a.x, b.x));
-    return `<section class="day"><header><h3>${sp ? (k === 'pre' ? '여행 전' : '여행 후') : `${fmtDay(k)}${legTag(t, k)}`}</h3>${day ? `<p>${won(day.krw)}${fx ? `<br><span class="muted">${fx}</span>` : ''}</p>` : ''}</header>
+    return `<section class="day"><header><h3>${sp ? (k === 'pre' ? '여행 전' : '여행 후') : `${fmtDay(k)}${legTag(t, k)}`}</h3>${day || sepDay ? `<p>${day ? won(day.krw) : ''}${fx ? `<br><span class="muted">${fx}</span>` : ''}${sepDay ? `${day ? '<br>' : ''}<span class="muted">따로 ${won(sepDay)}</span>` : ''}</p>` : ''}</header>
       <ul class="rows">${rows.map(it => it.k === 'e' ? expRow(t, L, it.x, sp) : exRow(L, it.x, sp)).join('')}</ul></section>`;
   }).join('');
 }
@@ -1374,7 +1401,7 @@ function expRow(t, L, x, dt) {
   return `<li class="row ${open ? 'open' : ''}"><button class="row-main" data-act="toggleExp" data-id="${x.id}" aria-expanded="${open}">
     <span class="cat" aria-hidden="true">${catIc(x.cat)}</span>
     <span class="row-txt"><span class="row-title">${esc(x.memo || x.cat || '지출')}</span>
-      <span class="row-meta">${dt ? `<span>${esc(fmtShort(x.date))}</span>` : ''}${x.shares ? '<span>직접 나눔</span>' : ''}<span class="badge b-${r.kind}">${kindLabel(x, r)}</span>${x.time ? `<span>${esc(x.time)}</span>` : ''}${t.members.length > 1 ? `<span>${esc(x.payer || t.members[0])} 결제</span>` : ''}${r.short ? '<span class="warn-t">잔액 부족</span>' : ''}${(x.photos || []).length ? '<span>📎</span>' : ''}</span></span>
+      <span class="row-meta">${dt ? `<span>${esc(fmtShort(x.date))}</span>` : ''}${x.shares ? '<span>직접 나눔</span>' : ''}${isSep(x) ? '<span class="tag-sep">따로</span>' : ''}<span class="badge b-${r.kind}">${kindLabel(x, r)}</span>${x.time ? `<span>${esc(x.time)}</span>` : ''}${t.members.length > 1 ? `<span>${esc(x.payer || t.members[0])} 결제</span>` : ''}${r.short ? '<span class="warn-t">잔액 부족</span>' : ''}${(x.photos || []).length ? '<span>📎</span>' : ''}</span></span>
     <span class="row-amt">${x.cur !== t.home ? `<span class="fx">${money(x.amount, x.cur)}</span>` : ''}<span class="krw">${won(r.krw)}</span></span></button>
     ${open ? `<div class="row-detail"><div class="rd-body">${breakdownHtml(x, r)}${x.note ? `<p class="tl-memo">${esc(x.note)}</p>` : ''}${(x.photos || []).length ? `<div class="thumbs">${thumbsHtml(x.photos)}</div>` : ''}</div>
       <button class="rd-edit" data-act="editExp" data-id="${x.id}" aria-label="수정"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button></div>` : ''}</li>`;
@@ -1395,13 +1422,22 @@ function exRow(L, e, dt) {
     <span class="row-amt"><span class="fx">${won(l.krwPaid)}</span><span class="krw">${money(l.remaining, e.cur)} 남음</span></span></button></li>`;
 }
 function barsHtml(rows, scale) {
-  return `<ul class="bars">${rows.map(([lbl, v, sub]) => `<li><span>${lbl}</span><span class="b-track"><i style="width:${scale ? v / scale * 100 : 0}%"></i></span>
+  return `<ul class="bars">${rows.map(([lbl, v, sub, pick]) => `<li${pick ? ` class="pick" role="button" tabindex="0" data-act="statCat" data-cat="${esc(pick)}"` : ''}><span>${lbl}</span><span class="b-track"><i style="width:${scale ? v / scale * 100 : 0}%"></i></span>
     <span class="b-val">${won(v)}${sub ? `<small>${sub}</small>` : ''}</span></li>`).join('')}</ul>`;
 }
+function statCatHtml(t, L, cat) {
+  const xs = t.expenses.filter(x => (x.cat || '기타') === cat).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || '') || byOrd(b, a));
+  const sum = xs.reduce((n, x) => n + L.exp[x.id].krw, 0);
+  return `<section class="stat"><button type="button" class="link" data-act="statBack">‹ 통계로</button>
+    <h3 class="cat-h">${catIc(cat, true)}${esc(cat)}<small>${xs.length}건 · ${won(sum)}</small></h3>
+    ${xs.length ? `<ul class="rows">${xs.map(x => expRow(t, L, x, true)).join('')}</ul>` : '<p class="empty">이 분류의 기록이 없어요.</p>'}</section>`;
+}
 function statsHtml(t, L) {
+  if (S.statCat && !t.expenses.some(x => (x.cat || '기타') === S.statCat)) S.statCat = '';
+  if (S.statCat) return statCatHtml(t, L, S.statCat);
   if (!t.expenses.length) return `<p class="empty">지출을 기록하면 분류별, 통화별, 날짜별로 정리해 드려요.</p>`;
   const pct = v => L.total ? Math.round(v / L.total * 100) + '%' : '';
-  const cat = Object.entries(L.byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => [`${catIc(k, true)}${esc(k)}`, v, pct(v)]);
+  const cat = Object.entries(L.byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => [`${catIc(k, true)}${esc(k)}`, v, pct(v), k]);
   const kind = [['환전한 돈', L.byKind.cash], ['실시간 결제', L.byKind.live], ['원화 결제', L.byKind.home]].filter(e => e[1] > 0).map(e => [...e, pct(e[1])]);
   const curs = Object.entries(L.byCur).map(([c, v]) => [esc(ci(c).name), v.krw, c === t.home ? '' : money(v.amount, c)]);
   const days = Object.keys(L.byDay).sort().map(d => [d ? fmtShort(d) : '날짜 없음', L.byDay[d].krw]);
@@ -2270,11 +2306,12 @@ function sheetExpense(t, id) {
       <p class="hint">자동 환율은 시장 환율이라 카드사 청구액과 조금 다를 수 있어요. 명세서의 원화 금액을 넣으면 그 금액이 그대로 쓰여요. <a data-ratelink target="_blank" rel="noopener">환율 검색</a></p></div>
     <div class="preview" data-preview aria-live="polite"></div>
     <div class="fld two"><div><label for="f-date">날짜</label><input type="date" id="f-date" value="${esc(d.date)}"></div><div><label for="f-time">시간</label><input type="time" id="f-time" value="${esc(d.time || '')}"></div></div>
-    <div class="fld"><span class="fl">분류</span><div class="chips" data-cats>${CATS.map(c => `<button type="button" data-v="${c}" aria-pressed="${d.cat === c}">${catIc(c, true)}${c}</button>`).join('')}</div></div>
+    <div class="fld"><span class="fl">분류</span><div class="chips" data-cats>${catsFor(t, d.cat).map(c => `<button type="button" data-v="${c}" aria-pressed="${d.cat === c}">${catIc(c, true)}${c}</button>`).join('')}</div></div>
     <div class="fld"><label for="f-memo">내용</label><input id="f-memo" value="${esc(d.memo)}" placeholder="예: 라멘 가게" autocomplete="off"></div>
     <div class="fld"><label for="f-note">자세한 메모</label><textarea id="f-note" style="min-height:70px" placeholder="품목, 번역 등">${esc(d.note || '')}</textarea></div>
     ${multi ? `<div class="fld"><label for="f-payer">낸 사람</label><select id="f-payer">${t.members.map(m => `<option ${m === d.payer ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
     <div class="fld"><div class="split-top"><span class="fl">같이 쓴 사람</span><button type="button" class="mini-btn" data-sharetog>${d.shareOn ? '똑같이 나누기' : '수기계산'}</button></div><div class="chips" data-split>${t.members.map(m => `<button type="button" data-v="${esc(m)}" aria-pressed="${!d.split.length || d.split.includes(m)}">${esc(m)}</button>`).join('')}</div>
+    <p class="hint" data-sephint${isSep(d) ? '' : ' hidden'}>따로 계산 분류는 낸 사람이 부담해요. 같이 쓴 사람을 고르면 그 사람들과 정산해요.</p>
     <div class="sp-box" data-shares hidden></div><p class="hint" data-sharehint></p></div>` : ''}
     ${attachField('사진·영수증')}
     <div class="sheet-foot">${old ? '<button class="btn danger" data-del>삭제</button>' : ''}<button class="btn primary" data-save>${old ? '수정 저장' : '기록하기'}</button></div>`;
@@ -2341,15 +2378,24 @@ function sheetExpense(t, id) {
     $('#f-time', root).oninput = e => { d.time = e.target.value; preview(); };
     $('#f-memo', root).oninput = e => { d.memo = e.target.value; };
     $('#f-note', root).oninput = e => { d.note = e.target.value; };
-    $('[data-cats]', root).onclick = e => { const b = e.target.closest('button'); if (!b) return; d.cat = b.dataset.v; $$('button', e.currentTarget).forEach(x => x.setAttribute('aria-pressed', x === b)); };
+    let onCat = () => {};
+    $('[data-cats]', root).onclick = e => { const b = e.target.closest('button'); if (!b) return; d.cat = b.dataset.v; $$('button', e.currentTarget).forEach(x => x.setAttribute('aria-pressed', x === b)); onCat(); };
     if (multi) {
-      $('#f-payer', root).onchange = e => { d.payer = e.target.value; };
+      let autoSplit = false;   // 따로 계산 분류를 고르면서 앱이 '낸 사람만'으로 맞춰 둔 상태
+      const paintSplit = () => $$('[data-split] button', root).forEach(x => x.setAttribute('aria-pressed', !d.split.length || d.split.includes(x.dataset.v)));
+      onCat = () => {
+        $('[data-sephint]', root).hidden = !isSep(d);
+        if (isSep(d) && !d.split.length && !d.shareOn) { d.split = [d.payer]; autoSplit = true; paintSplit(); }
+        else if (!isSep(d) && autoSplit) { d.split = []; autoSplit = false; paintSplit(); }
+      };
+      if (isSep(d) && !old) onCat();
+      $('#f-payer', root).onchange = e => { d.payer = e.target.value; if (autoSplit) { d.split = [d.payer]; paintSplit(); } };
       $('[data-split]', root).onclick = e => {
         const b = e.target.closest('button'); if (!b) return;
         b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
         const on = $$('button[aria-pressed="true"]', e.currentTarget).map(x => x.dataset.v);
         if (!on.length) { b.setAttribute('aria-pressed', 'true'); toast('한 명 이상 골라 주세요.'); return; }
-        d.split = on.length === t.members.length ? [] : on;
+        d.split = on.length === t.members.length ? [] : on; autoSplit = false;
         if (d.shareOn) drawShares();
       };
       const shBox = $('[data-shares]', root), shTog = $('[data-sharetog]', root), shHint = $('[data-sharehint]', root), chipBox = $('[data-split]', root);
@@ -2934,6 +2980,10 @@ function sheetTrip(t) {
       <button type="button" class="link" data-morecur>+ 다른 통화 추가</button>
       <div class="combo" data-curbox hidden><input id="t-curx" role="combobox" aria-expanded="false" aria-controls="t-curlist" aria-label="다른 통화 검색" placeholder="통화 검색 (예: 달러, USD)" autocomplete="off"><ul class="combo-list" id="t-curlist" role="listbox" hidden></ul></div></div>
     <div class="fld"><label for="t-budget">예산 (원)</label><input id="t-budget" inputmode="numeric" value="${d.budget ? nf(d.budget) : ''}" placeholder="없으면 비워 두세요" autocomplete="off"></div>
+    <div class="fld"><span class="fl">지출 분류</span>
+      <p class="hint" style="margin:0 0 6px">기본 분류: 식비 · 카페 · 교통 · 숙박 · 쇼핑 · 관광 · 기타</p>
+      <ul class="ck-list sp-list" data-sep>${SEP_CATS.map(([id, name]) => `<li><input type="checkbox" id="sep-${id}" data-sepid="${id}"${sepOf(d)[id] ? ' checked' : ''}><label for="sep-${id}">${name}</label></li>`).join('')}</ul>
+      <p class="hint">따로 계산하는 분류예요. 켜면 지출 입력에 나타나고, 쓴 돈은 "지금까지 쓴 돈"과 통계에서 빠져요. 정산에서도 낸 사람이 부담하고, 같이 쓴 사람을 직접 고르면 그 사람들과 정산해요.</p></div>
     <div class="fld"><label for="t-members">함께 가는 사람</label><input id="t-members" value="${esc(d.members.join(', '))}" placeholder="쉼표로 구분 (예: 나, 민지)" autocomplete="off">
       <p class="hint">두 명 이상이면 지출마다 낸 사람과 같이 쓴 사람을 골라 정산할 수 있어요.</p></div>
     <div class="sheet-foot"><button class="btn primary" data-save>${isNew ? '여행 만들기' : '저장'}</button></div>
@@ -3017,6 +3067,15 @@ function sheetTrip(t) {
     };
     $('#t-start', root).addEventListener('change', drawLegs); $('#t-end', root).addEventListener('change', drawLegs);
     drawCurs(); drawLegs();
+    $('[data-sep]', root).onchange = e => {   // 기록이 있는 분류는 끌 수 없다
+      const id = e.target.dataset.sepid; if (!id) return;
+      const name = SEP_CATS.find(c => c[0] === id)[1];
+      if (!e.target.checked && !isNew) {
+        const n = t.expenses.filter(x => x.cat === name).length;
+        if (n) { e.target.checked = true; toast(`${name} 기록이 ${n}건 있어서 끌 수 없어요.`); return; }
+      }
+      d.sep = { ...sepOf(d), [id]: e.target.checked };
+    };
     $('[data-save]', root).onclick = () => {
       d.name = $('#t-name', root).value.trim() || '이름 없는 여행';
       d.start = $('#t-start', root).value; d.end = $('#t-end', root).value;
@@ -3032,7 +3091,7 @@ function sheetTrip(t) {
         const used = [...new Set([...t.expenses, ...t.exchanges].map(x => x.cur).filter(c => c !== t.home))];
         const miss = used.filter(c => !d.curs.includes(c));
         if (miss.length) { d.curs.push(...miss); toast(`기록이 있는 통화(${miss.map(c => ci(c).name).join(', ')})는 남겨 뒀어요.`); }
-        Object.assign(t, { name: d.name, start: d.start, end: d.end, curs: d.curs, tz: d.tz, legs: d.legs, budget: d.budget, members: d.members });
+        Object.assign(t, { name: d.name, start: d.start, end: d.end, curs: d.curs, tz: d.tz, legs: d.legs, budget: d.budget, sep: sepOf(d), members: d.members });
         Store.save(t);
       } else {
         Store.save(normTrip(d)); S.tripId = d.id; S.tab = 'money'; S.mview = 'list'; savePrefs();
@@ -3188,7 +3247,9 @@ function addCheck() {
 const go = () => { S.openExp = null; savePrefs(); render(); window.scrollTo(0, 0); };
 const ACT = {
   tab: el => { S.tab = el.dataset.v; go(); },
-  mview: el => { S.mview = el.dataset.v; savePrefs(); render(); },
+  mview: el => { S.mview = el.dataset.v; S.statCat = ''; savePrefs(); render(); },
+  statCat: el => { S.statCat = el.dataset.cat; S.mview = 'stats'; savePrefs(); render(); },
+  statBack: () => { S.statCat = ''; render(); },
   home: () => { S.tripId = null; go(); },
   openTrip: el => { S.tripId = el.dataset.id; S.tab = 'money'; go(); },
   newTrip: () => sheetTrip(null),
