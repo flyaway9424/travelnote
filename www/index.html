@@ -781,6 +781,9 @@ body{-webkit-font-smoothing:antialiased}
 .bank-chk input{width:22px;height:22px;margin-top:1px;accent-color:var(--green)}
 .bank-chk small{display:block;margin-top:2px;font-weight:400;color:var(--ink-2)}
 .settle-ta{width:100%;min-height:42vh;margin-top:8px;font-size:.9rem;line-height:1.5}
+.xs-link{display:block;margin-top:8px;font-size:.86rem}
+.xs-box{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.xs-box .chips{margin-top:8px}.xs-box .chips button:disabled{opacity:.35}
 .sum-sep{margin-top:2px;font-size:.78rem;color:var(--ink-2)}
 .sum-sep .link{font-size:inherit;padding:0}
 .tag-sep{padding:0 6px;border:1px solid var(--line);border-radius:999px;font-size:.72rem;font-weight:600;color:var(--ink-2)}
@@ -1443,10 +1446,13 @@ function statsHtml(t, L) {
   const days = Object.keys(L.byDay).sort().map(d => [d ? fmtShort(d) : '날짜 없음', L.byDay[d].krw]);
   const maxDay = Math.max(1, ...days.map(d => d[1]));
   const ppl = t.members.length > 1 ? Object.entries(L.members).map(([n, v]) => [esc(n), v.paid, '결제한 금액']) : null;
-  return `<section class="stat"><h3>분류별</h3>${barsHtml(cat, L.total)}</section>
-    <section class="stat"><h3>결제 방식별</h3>${barsHtml(kind, L.total)}</section>
-    <section class="stat"><h3>통화별</h3>${barsHtml(curs, L.total)}</section>
-    <section class="stat"><h3>날짜별</h3>${barsHtml(days, maxDay)}</section>
+  const sepRows = SEP_CATS.map(c => c[1]).filter(n => L.sep.byCat[n] > 0).map(n => [`${catIc(n, true)}${esc(n)}`, L.sep.byCat[n], `${t.expenses.filter(x => x.cat === n).length}건`, n]);
+  const sec = (title, rows, scale) => rows.length ? `<section class="stat"><h3>${title}</h3>${barsHtml(rows, scale)}</section>` : '';
+  return `${sec('분류별', cat, L.total)}
+    ${sepRows.length ? `<section class="stat"><h3>따로 계산<small class="muted"> 위 합계에는 안 들어가요</small></h3>${barsHtml(sepRows, Math.max(1, ...sepRows.map(r => r[1])))}</section>` : ''}
+    ${sec('결제 방식별', kind, L.total)}
+    ${sec('통화별', curs, L.total)}
+    ${sec('날짜별', days, maxDay)}
     ${ppl ? `<section class="stat"><h3>사람별</h3>${barsHtml(ppl, Math.max(1, ...ppl.map(p => p[1])))}</section>` : ''}`;
 }
 // ----- 내 입금 계좌 (정산표에 넣을 한 줄): 로그인했으면 내 계정의 '나만 보는 곳', 아니면 이 기기에만 저장 -----
@@ -2306,7 +2312,11 @@ function sheetExpense(t, id) {
       <p class="hint">자동 환율은 시장 환율이라 카드사 청구액과 조금 다를 수 있어요. 명세서의 원화 금액을 넣으면 그 금액이 그대로 쓰여요. <a data-ratelink target="_blank" rel="noopener">환율 검색</a></p></div>
     <div class="preview" data-preview aria-live="polite"></div>
     <div class="fld two"><div><label for="f-date">날짜</label><input type="date" id="f-date" value="${esc(d.date)}"></div><div><label for="f-time">시간</label><input type="time" id="f-time" value="${esc(d.time || '')}"></div></div>
-    <div class="fld"><span class="fl">분류</span><div class="chips" data-cats>${catsFor(t, d.cat).map(c => `<button type="button" data-v="${c}" aria-pressed="${d.cat === c}">${catIc(c, true)}${c}</button>`).join('')}</div></div>
+    <div class="fld"><span class="fl">분류</span><div class="chips" data-cats>${catsFor(t, d.cat).map(c => `<button type="button" data-v="${c}" aria-pressed="${d.cat === c}">${catIc(c, true)}${c}</button>`).join('')}</div>
+      <button type="button" class="link xs-link" data-xs>한 번에 결제했는데 분류가 섞여 있나요? 나누기</button>
+      <div class="xs-box" data-xbox hidden><label for="f-xamt">다른 분류 금액</label><div class="amt-in"><input id="f-xamt" inputmode="decimal" autocomplete="off" placeholder="0"><span data-xunit></span></div>
+        <div class="chips" data-xcats>${catsFor(t).map(c => `<button type="button" data-v="${c}" aria-pressed="false">${catIc(c, true)}${c}</button>`).join('')}</div>
+        <p class="hint" data-xhint></p><p class="hint">영수증 사진은 원래 기록에만 남아요.</p></div></div>
     <div class="fld"><label for="f-memo">내용</label><input id="f-memo" value="${esc(d.memo)}" placeholder="예: 라멘 가게" autocomplete="off"></div>
     <div class="fld"><label for="f-note">자세한 메모</label><textarea id="f-note" style="min-height:70px" placeholder="품목, 번역 등">${esc(d.note || '')}</textarea></div>
     ${multi ? `<div class="fld"><label for="f-payer">낸 사람</label><select id="f-payer">${t.members.map(m => `<option ${m === d.payer ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
@@ -2378,10 +2388,11 @@ function sheetExpense(t, id) {
     $('#f-time', root).oninput = e => { d.time = e.target.value; preview(); };
     $('#f-memo', root).oninput = e => { d.memo = e.target.value; };
     $('#f-note', root).oninput = e => { d.note = e.target.value; };
-    let onCat = () => {};
-    $('[data-cats]', root).onclick = e => { const b = e.target.closest('button'); if (!b) return; d.cat = b.dataset.v; $$('button', e.currentTarget).forEach(x => x.setAttribute('aria-pressed', x === b)); onCat(); };
-    if (multi) {
-      let autoSplit = false;   // 따로 계산 분류를 고르면서 앱이 '낸 사람만'으로 맞춰 둔 상태
+    let onCat = () => {}, xrefresh = () => {};
+    const xs = { on: false, cat: '', amt: '' };   // 분류 나누기: 다른 분류로 떼어낼 금액과 분류
+    $('[data-cats]', root).onclick = e => { const b = e.target.closest('button'); if (!b) return; d.cat = b.dataset.v; $$('button', e.currentTarget).forEach(x => x.setAttribute('aria-pressed', x === b)); onCat(); xrefresh(); };
+    let autoSplit = false;
+    if (multi) {   // 따로 계산 분류를 고르면서 앱이 '낸 사람만'으로 맞춰 둔 상태
       const paintSplit = () => $$('[data-split] button', root).forEach(x => x.setAttribute('aria-pressed', !d.split.length || d.split.includes(x.dataset.v)));
       onCat = () => {
         $('[data-sephint]', root).hidden = !isSep(d);
@@ -2451,6 +2462,20 @@ function sheetExpense(t, id) {
       sync();
     };
 
+    xrefresh = () => {
+      if (!xs.on) return;
+      const unit = d.cur === t.home ? '원' : ci(d.cur).unit.trim();
+      $('[data-xunit]', root).textContent = unit;
+      $$('[data-xcats] button', root).forEach(b => { b.disabled = b.dataset.v === d.cat; b.setAttribute('aria-pressed', b.dataset.v === xs.cat); });
+      const total = parseNum(d.amount) || 0, x = parseNum(xs.amt) || 0;
+      $('[data-xhint]', root).textContent = !(x > 0) ? '다른 분류로 나눌 금액과 분류를 고르면 두 건으로 나눠 기록해요.' : !(total > 0) ? '위에서 총 금액을 먼저 넣어 주세요.'
+        : x >= total ? '나눌 금액은 총액보다 작아야 해요.' : !xs.cat ? '다른 분류를 골라 주세요.'
+        : `${nf(total, 2)}${unit} 중 ${nf(x, 2)}${unit}은 ${xs.cat}, 나머지 ${nf(total - x, 2)}${unit}은 ${d.cat}으로 두 건을 기록해요.`;
+    };
+    $('[data-xs]', root).onclick = () => { xs.on = !xs.on; $('[data-xbox]', root).hidden = !xs.on; if (xs.on) { xrefresh(); $('#f-xamt', root).focus(); } };
+    $('[data-xcats]', root).onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; xs.cat = b.dataset.v; xrefresh(); };
+    $('#f-xamt', root).oninput = e => { xs.amt = e.target.value; xrefresh(); };
+    amt.addEventListener('input', xrefresh);
     $('[data-save]', root).onclick = () => {
       const a = parseNum(d.amount);
       if (!(a > 0)) { toast('금액을 입력해 주세요.'); amt.focus(); return; }
@@ -2474,9 +2499,23 @@ function sheetExpense(t, id) {
         rec.krw = k > 0 ? Math.round(k) : null;
         t.lastRate[d.cur] = { rate: rec.rate, per: rec.per };
       } else rec.method = 'cash';
+      // 분류 나누기: 한 번에 결제한 돈을 두 건으로 (금액·원화 청구액·수기나눔 금액을 비율대로 나눈다. 사진은 원래 기록에만)
+      let sib = null;
+      const xv = xs.on ? parseNum(xs.amt) : 0;
+      if (xv > 0) {
+        if (!(xv < a)) { toast('나눌 금액은 총액보다 작아야 해요.'); $('#f-xamt', root).focus(); return; }
+        if (!xs.cat || xs.cat === d.cat) { toast('다른 분류를 골라 주세요.'); return; }
+        const k = xv / a, scale = (o, f) => o && Object.fromEntries(Object.entries(o).map(([n, v]) => [n, r6(v * f)]));
+        sib = { ...clone(rec), id: uid('e_'), amount: xv, cat: xs.cat, photos: [], ts: (rec.ts || Date.now()) + 1 };
+        if (rec.krw) { const km = Math.round(rec.krw * (1 - k)); sib.krw = rec.krw - km; rec.krw = km; }
+        if (rec.shares) { sib.shares = scale(rec.shares, k); rec.shares = scale(rec.shares, 1 - k); }
+        if (autoSplit && !isSep(sib)) sib.split = [];   // 따로 계산 분류 때문에 '낸 사람만'으로 맞춘 것은 새 분류에 가져가지 않는다
+        rec.amount = r6(a - xv);
+      }
       const i = t.expenses.findIndex(e => e.id === rec.id);
       if (i >= 0) t.expenses[i] = rec; else t.expenses.push(rec);
-      saved = true; Store.save(t); S.openExp = rec.id; closeSheet(); render(); toast(old ? '고쳤어요' : '기록했어요');
+      if (sib) t.expenses.push(sib);
+      saved = true; Store.save(t); S.openExp = rec.id; closeSheet(); render(); toast(sib ? '두 건으로 나눠 기록했어요' : old ? '고쳤어요' : '기록했어요');
     };
     const del = $('[data-del]', root);
     if (del) del.onclick = () => armConfirm(del, '한 번 더 누르면 삭제', () => {
