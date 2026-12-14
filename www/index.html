@@ -781,7 +781,19 @@ body{-webkit-font-smoothing:antialiased}
 .bank-chk input{width:22px;height:22px;margin-top:1px;accent-color:var(--green)}
 .bank-chk small{display:block;margin-top:2px;font-weight:400;color:var(--ink-2)}
 .settle-ta{width:100%;min-height:42vh;margin-top:8px;font-size:.9rem;line-height:1.5}
-.xs-link{display:block;margin-top:8px;font-size:.86rem}
+.cat-grp{gap:6px}.chips.cat-grp button{padding:6px 12px 6px 8px;font-size:.92rem;min-height:0}
+.sep-lbl{margin:10px 0 6px;font-size:.78rem;color:var(--ink-2)}
+.st-card{margin-top:14px;padding:16px 16px 14px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+.st-sub{font-size:.84rem;color:var(--ink-2)}.st-big{margin:2px 0 4px;font-size:1.7rem;font-weight:700}
+.dn{display:flex;align-items:center;gap:14px;margin-top:10px}.dn svg{flex:none;width:160px;height:160px}
+.dn-c{font-size:.78rem;fill:var(--ink-2)}.dn-n{font-size:1rem;font-weight:700;fill:var(--ink)}
+.lg{flex:1;min-width:0;display:grid;gap:7px}.lg div{display:grid;grid-template-columns:10px 1fr auto;gap:8px;align-items:center;font-size:.88rem;cursor:pointer}
+.lg i{width:10px;height:10px;border-radius:3px}.lg small{margin-left:4px;color:var(--ink-2)}.lg b{font-weight:600}
+.kp1{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);font-size:.82rem;color:var(--ink-2)}.kp1 b{display:block;margin-top:2px;font-size:1rem;color:var(--ink)}
+.cols{display:flex;align-items:flex-end;gap:8px;height:150px;margin-top:8px;overflow-x:auto}
+.cols>div{flex:1 0 38px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:.74rem;color:var(--ink-2);cursor:pointer}
+.cols i{display:block;width:100%;max-width:34px;border-radius:8px 8px 3px 3px;background:var(--green);transition:height .25s,opacity .25s}.cols span{margin-top:5px;white-space:nowrap}
+.xs-link-unused{display:none}
 .xs-box{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px}
 .xs-box .chips{margin-top:8px}.xs-box .chips button:disabled{opacity:.35}
 .sum-sep{margin-top:2px;font-size:.78rem;color:var(--ink-2)}
@@ -997,6 +1009,11 @@ const CAT_C = { 식비: '#C86D51', 카페: '#8C6A4F', 교통: '#4A7C9B', 숙박:
 const SEP_CATS = [['gift', '기념품·선물'], ['proxy', '대리구매']], SEP_DEF = { gift: true, proxy: false };
 const isSep = x => SEP_CATS.some(c => c[1] === x.cat);
 const sepOf = t => ({ ...SEP_DEF, ...(t.sep || {}) });                       // 설정값이 없는 예전 여행은 기본값(기념품·선물 켬, 대리구매 끔)
+const catChips = (t, cur) => {   // 기본 분류 한 묶음 + 따로 계산 분류 한 묶음
+  const chip = c => `<button type="button" data-v="${c}" aria-pressed="${cur === c}">${catIc(c, true)}${c}</button>`;
+  const sepL = catsFor(t, cur).filter(c => !CATS.includes(c));
+  return `<div class="chips cat-grp">${CATS.map(chip).join('')}</div>${sepL.length ? `<p class="sep-lbl">따로 계산 (내 소비·정산에서 빠져요)</p><div class="chips cat-grp">${sepL.map(chip).join('')}</div>` : ''}`;
+};
 const catsFor = (t, keep) => [...CATS, ...SEP_CATS.filter(([id, name]) => sepOf(t)[id] || name === keep).map(c => c[1])];
 CAT_C['기념품·선물'] = '#B0793A'; CAT_C['대리구매'] = '#6B7F8E';
 CAT_ICON['기념품·선물'] = '🎁'; CAT_ICON['대리구매'] = '🧾';
@@ -1109,7 +1126,7 @@ function armConfirm(btn, label, fn) {
 }
 
 // ===== 상태 =====
-const S = { trips: {}, tripId: null, tab: 'money', mview: 'list', statCat: '', ready: false, openExp: null, caps: { assets: null, sample: null, sampleImg: false, downloads: null } };
+const S = { trips: {}, tripId: null, tab: 'money', mview: 'list', statCat: '', sdays: [], ready: false, openExp: null, caps: { assets: null, sample: null, sampleImg: false, downloads: null } };
 const PREF_KEY = 'travelnote:ui';
 try { Object.assign(S, JSON.parse(localStorage.getItem(PREF_KEY)) || {}); } catch {}
 function savePrefs() { try { localStorage.setItem(PREF_KEY, JSON.stringify({ tripId: S.tripId, tab: S.tab, mview: S.mview })); } catch {} }
@@ -1428,32 +1445,60 @@ function barsHtml(rows, scale) {
   return `<ul class="bars">${rows.map(([lbl, v, sub, pick]) => `<li${pick ? ` class="pick" role="button" tabindex="0" data-act="statCat" data-cat="${esc(pick)}"` : ''}><span>${lbl}</span><span class="b-track"><i style="width:${scale ? v / scale * 100 : 0}%"></i></span>
     <span class="b-val">${won(v)}${sub ? `<small>${sub}</small>` : ''}</span></li>`).join('')}</ul>`;
 }
+// 통계에서 고를 수 있는 날짜: 여행 날짜 + 지출이 있는 날 (여행 전·후는 내역과 같이 한 칩으로 묶는다)
+function statSel(t) {
+  const days = tripDays(t), dates = [...new Set([...days, ...t.expenses.map(x => x.date || '')].map(d => bucketOf(t, d)))].sort((a, b) => barRank(a) - barRank(b) || a.localeCompare(b));
+  S.sdays = S.sdays.filter(d => dates.includes(d));
+  return { days, dates, inSel: x => !S.sdays.length || S.sdays.includes(bucketOf(t, x.date || '')) };
+}
 function statCatHtml(t, L, cat) {
-  const xs = t.expenses.filter(x => (x.cat || '기타') === cat).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || '') || byOrd(b, a));
+  const { days, dates, inSel } = statSel(t);
+  const xs = t.expenses.filter(x => (x.cat || '기타') === cat && inSel(x)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.time || '').localeCompare(a.time || '') || byOrd(b, a));
   const sum = xs.reduce((n, x) => n + L.exp[x.id].krw, 0);
-  return `<section class="stat"><button type="button" class="link" data-act="statBack">‹ 통계로</button>
+  return `${dayBarHtml(dates, days, S.sdays, 'sday')}<section class="stat"><button type="button" class="link" data-act="statBack">‹ 통계로</button>
     <h3 class="cat-h">${catIc(cat, true)}${esc(cat)}<small>${xs.length}건 · ${won(sum)}</small></h3>
     ${xs.length ? `<ul class="rows">${xs.map(x => expRow(t, L, x, true)).join('')}</ul>` : '<p class="empty">이 분류의 기록이 없어요.</p>'}</section>`;
+}
+function donutSvg(rows, total) {
+  const R = 62, C = 2 * Math.PI * R; let off = 0;
+  const arcs = rows.map(([k, v]) => { const len = v / total * C, a = `<circle cx="84" cy="84" r="${R}" fill="none" stroke="${CAT_C[k] || CAT_C.기타}" stroke-width="24" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 84 84)"/>`; off += len; return a; }).join('');
+  return `<svg viewBox="0 0 168 168" role="img" aria-label="분류별 비율">${arcs}<text x="84" y="80" text-anchor="middle" class="dn-c">최다 지출</text><text x="84" y="100" text-anchor="middle" class="dn-n">${esc(rows[0][0])}</text></svg>`;
 }
 function statsHtml(t, L) {
   if (S.statCat && !t.expenses.some(x => (x.cat || '기타') === S.statCat)) S.statCat = '';
   if (S.statCat) return statCatHtml(t, L, S.statCat);
   if (!t.expenses.length) return `<p class="empty">지출을 기록하면 분류별, 통화별, 날짜별로 정리해 드려요.</p>`;
-  const pct = v => L.total ? Math.round(v / L.total * 100) + '%' : '';
-  const cat = Object.entries(L.byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => [`${catIc(k, true)}${esc(k)}`, v, pct(v), k]);
-  const kind = [['환전한 돈', L.byKind.cash], ['실시간 결제', L.byKind.live], ['원화 결제', L.byKind.home]].filter(e => e[1] > 0).map(e => [...e, pct(e[1])]);
-  const curs = Object.entries(L.byCur).map(([c, v]) => [esc(ci(c).name), v.krw, c === t.home ? '' : money(v.amount, c)]);
-  const days = Object.keys(L.byDay).sort().map(d => [d ? fmtShort(d) : '날짜 없음', L.byDay[d].krw]);
-  const maxDay = Math.max(1, ...days.map(d => d[1]));
-  const ppl = t.members.length > 1 ? Object.entries(L.members).map(([n, v]) => [esc(n), v.paid, '결제한 금액']) : null;
-  const sepRows = SEP_CATS.map(c => c[1]).filter(n => L.sep.byCat[n] > 0).map(n => [`${catIc(n, true)}${esc(n)}`, L.sep.byCat[n], `${t.expenses.filter(x => x.cat === n).length}건`, n]);
+  const { days, dates, inSel } = statSel(t);
+  // 고른 날의 지출만 다시 모은다 (원화 금액은 계산된 값을 그대로 쓰므로 환전분 계산은 그대로)
+  const g = { total: 0, byCat: {}, byKind: { cash: 0, live: 0, home: 0 }, byCur: {}, paid: {}, sep: {} }, dayTot = {};
+  for (const x of t.expenses) {
+    const r = L.exp[x.id], cat = x.cat || '기타', b = bucketOf(t, x.date || '');
+    if (isSep(x)) { if (inSel(x)) { g.sep[cat] = (g.sep[cat] || 0) + r.krw; } continue; }
+    dayTot[b] = (dayTot[b] || 0) + r.krw;
+    if (!inSel(x)) continue;
+    g.total += r.krw; g.byKind[r.kind] += r.krw; g.byCat[cat] = (g.byCat[cat] || 0) + r.krw;
+    const c = g.byCur[x.cur] || (g.byCur[x.cur] = { amount: 0, krw: 0 }); c.amount = r6(c.amount + (+x.amount || 0)); c.krw += r.krw;
+    const p = x.payer || t.members[0]; g.paid[p] = (g.paid[p] || 0) + r.krw;
+  }
+  const pct = v => g.total ? Math.round(v / g.total * 100) + '%' : '';
+  const catRows = Object.entries(g.byCat).filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]);
+  const kind = [['환전한 돈', g.byKind.cash], ['실시간 결제', g.byKind.live], ['원화 결제', g.byKind.home]].filter(e => e[1] > 0).map(e => [...e, pct(e[1])]);
+  const curs = Object.entries(g.byCur).map(([c, v]) => [esc(ci(c).name), v.krw, c === t.home ? '' : money(v.amount, c)]);
+  const ppl = t.members.length > 1 ? Object.entries(g.paid).map(([n, v]) => [esc(n), v, '결제한 금액']) : null;
+  const sepRows = SEP_CATS.map(c => c[1]).filter(n => g.sep[n] > 0).map(n => [`${catIc(n, true)}${esc(n)}`, g.sep[n], `${t.expenses.filter(x => x.cat === n && inSel(x)).length}건`, n]);
   const sec = (title, rows, scale) => rows.length ? `<section class="stat"><h3>${title}</h3>${barsHtml(rows, scale)}</section>` : '';
-  return `${sec('분류별', cat, L.total)}
+  const td = days.filter(d => !S.sdays.length || S.sdays.includes(d)), tripSum = td.reduce((n, d) => n + (dayTot[d] || 0), 0);
+  const mx = Math.max(1, ...dates.map(d => dayTot[d] || 0));
+  const colLbl = d => d === 'pre' ? '여행 전' : d === 'post' ? '여행 후' : d ? fmtShort(d) : '미정';
+  return `${dayBarHtml(dates, days, S.sdays, 'sday')}
+    <section class="st-card"><div class="st-sub">${S.sdays.length ? '고른 날 지출' : '전체 지출'}</div><div class="st-big">${won(g.total)}</div>
+      ${catRows.length ? `<div class="dn">${donutSvg(catRows, g.total)}<div class="lg">${catRows.map(([k, v]) => `<div role="button" tabindex="0" data-act="statCat" data-cat="${esc(k)}"><i style="background:${CAT_C[k] || CAT_C.기타}"></i><span>${esc(k)}<small>${pct(v)}</small></span><b>${won(v)}</b></div>`).join('')}</div></div>` : `<p class="muted" style="margin:10px 0 0">${S.sdays.length ? '고른 날에는' : ''} 일반 지출이 없어요.</p>`}
+      ${td.length && tripSum > 0 ? `<div class="kp1">하루 평균 (여행 중)<b>${won(tripSum / td.length)}</b></div>` : ''}</section>
     ${sepRows.length ? `<section class="stat"><h3>따로 계산<small class="muted"> 위 합계에는 안 들어가요</small></h3>${barsHtml(sepRows, Math.max(1, ...sepRows.map(r => r[1])))}</section>` : ''}
-    ${sec('결제 방식별', kind, L.total)}
-    ${sec('통화별', curs, L.total)}
-    ${sec('날짜별', days, maxDay)}
-    ${ppl ? `<section class="stat"><h3>사람별</h3>${barsHtml(ppl, Math.max(1, ...ppl.map(p => p[1])))}</section>` : ''}`;
+    <section class="stat"><h3>날짜별 흐름</h3><div class="cols">${dates.map(d => `<div role="button" tabindex="0" data-act="sday" data-v="${esc(d)}"><i style="height:${(dayTot[d] || 0) / mx * 100}%;opacity:${!S.sdays.length || S.sdays.includes(d) ? 1 : .25}"></i><span>${esc(colLbl(d))}</span></div>`).join('')}</div></section>
+    ${sec('결제 방식별', kind, g.total)}
+    ${sec('통화별', curs, g.total)}
+    ${ppl && ppl.length ? `<section class="stat"><h3>사람별</h3>${barsHtml(ppl, Math.max(1, ...ppl.map(p => p[1])))}</section>` : ''}`;
 }
 // ----- 내 입금 계좌 (정산표에 넣을 한 줄): 로그인했으면 내 계정의 '나만 보는 곳', 아니면 이 기기에만 저장 -----
 // 나만 보는 기록 저장소를 그대로 쓰므로 보안 규칙을 바꿀 필요가 없다 (여행이 아닌 '_profile' 칸에 보관)
@@ -1787,8 +1832,8 @@ function dayBarHtml(dates, days, sel, act) {
   const SP = { pre: '여행 전', post: '여행 후' };
   const label = d => { const i = days.indexOf(d); return SP[d] || (i >= 0 ? `${i + 1}일` : d ? '기타' : '미정'); };
   return `<div data-daytop></div><nav class="day-bar" aria-label="날짜 고르기">
-    <button type="button" class="all" data-act="${act}" data-v="all" aria-pressed="${sel === 'all'}" style="--dc:var(--ink)"><b>전체</b></button>
-    ${dates.map(d => { const i = days.indexOf(d); return `<button type="button" data-act="${act}" data-v="${esc(d)}" aria-pressed="${sel === d}" aria-label="${label(d)} ${SP[d] ? '' : d ? esc(fmtDay(d)) : '날짜 없음'}" style="--dc:${dayColor(days, d)}">
+    <button type="button" class="all" data-act="${act}" data-v="all" aria-pressed="${Array.isArray(sel) ? !sel.length : sel === 'all'}" style="--dc:var(--ink)"><b>전체</b></button>
+    ${dates.map(d => { const i = days.indexOf(d); return `<button type="button" data-act="${act}" data-v="${esc(d)}" aria-pressed="${Array.isArray(sel) ? sel.includes(d) : sel === d}" aria-label="${label(d)} ${SP[d] ? '' : d ? esc(fmtDay(d)) : '날짜 없음'}" style="--dc:${dayColor(days, d)}">
       <i class="dc-badge" aria-hidden="true">${i >= 0 ? i + 1 : SP[d] ? (d === 'pre' ? '전' : '후') : d ? '+' : '?'}</i><span class="dc-txt">${SP[d] ? SP[d] : d ? `${esc(fmtShort(d))}<small>${WD[pd(d).getDay()]}</small>` : '미정'}</span></button>`; }).join('')}</nav>`;
 }
 // 일정 탭의 날짜들: 여행 날짜 + 일정·항공편·숙소 날짜 ('날짜 없음'은 맨 뒤)
@@ -2312,8 +2357,8 @@ function sheetExpense(t, id) {
       <p class="hint">자동 환율은 시장 환율이라 카드사 청구액과 조금 다를 수 있어요. 명세서의 원화 금액을 넣으면 그 금액이 그대로 쓰여요. <a data-ratelink target="_blank" rel="noopener">환율 검색</a></p></div>
     <div class="preview" data-preview aria-live="polite"></div>
     <div class="fld two"><div><label for="f-date">날짜</label><input type="date" id="f-date" value="${esc(d.date)}"></div><div><label for="f-time">시간</label><input type="time" id="f-time" value="${esc(d.time || '')}"></div></div>
-    <div class="fld"><span class="fl">분류</span><div class="chips" data-cats>${catsFor(t, d.cat).map(c => `<button type="button" data-v="${c}" aria-pressed="${d.cat === c}">${catIc(c, true)}${c}</button>`).join('')}</div>
-      <button type="button" class="link xs-link" data-xs>한 번에 결제했는데 분류가 섞여 있나요? 나누기</button>
+    <div class="fld"><div class="split-top"><span class="fl">분류</span><button type="button" class="mini-btn" data-xs>나누기</button></div>
+      <div data-cats>${catChips(t, d.cat)}</div>
       <div class="xs-box" data-xbox hidden><label for="f-xamt">다른 분류 금액</label><div class="amt-in"><input id="f-xamt" inputmode="decimal" autocomplete="off" placeholder="0"><span data-xunit></span></div>
         <div class="chips" data-xcats>${catsFor(t).map(c => `<button type="button" data-v="${c}" aria-pressed="false">${catIc(c, true)}${c}</button>`).join('')}</div>
         <p class="hint" data-xhint></p><p class="hint">영수증 사진은 원래 기록에만 남아요.</p></div></div>
@@ -3287,6 +3332,7 @@ const go = () => { S.openExp = null; savePrefs(); render(); window.scrollTo(0, 0
 const ACT = {
   tab: el => { S.tab = el.dataset.v; go(); },
   mview: el => { S.mview = el.dataset.v; S.statCat = ''; savePrefs(); render(); },
+  sday: el => { const v = el.dataset.v; if (v === 'all') S.sdays = []; else { const i = S.sdays.indexOf(v); if (i >= 0) S.sdays.splice(i, 1); else S.sdays.push(v); } render(); },
   statCat: el => { S.statCat = el.dataset.cat; S.mview = 'stats'; savePrefs(); render(); },
   statBack: () => { S.statCat = ''; render(); },
   home: () => { S.tripId = null; go(); },
