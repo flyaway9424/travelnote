@@ -783,6 +783,8 @@ body{-webkit-font-smoothing:antialiased}
 .settle-ta{width:100%;min-height:42vh;margin-top:8px;font-size:.9rem;line-height:1.5}
 .px-li{cursor:pointer}.px-li small{display:block;margin-top:2px;color:var(--ink-2);font-size:.8rem}.px-r{text-align:right}.px-r small.px-ok{color:var(--green)}
 .px-pay{display:flex;align-items:center;gap:12px;margin-top:12px}.px-pay .link{margin-left:auto;font-size:.88rem;color:var(--ink-2)}
+.px-amt{display:flex;align-items:baseline;gap:4px}.px-amt em{font-style:normal;color:var(--ink-2);font-size:.8rem}
+.fld .px-amt input{width:6.5em;min-height:0;text-align:right;font-weight:600;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:4px 2px}.fld .px-amt input:focus{outline:none;border-bottom-color:var(--green)}
 .px-rate{margin:4px 0 6px}.px-rate>span{display:block;font-size:.82rem;color:var(--ink-2);margin-bottom:2px}
 .px-rows{list-style:none;margin:6px 0 0;padding:0;border-top:2px solid var(--ink)}
 .px-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--line)}
@@ -1543,7 +1545,7 @@ function pxBills(t, L) {
     for (const p of it.people || []) {
       const a = +p.amt || 0; if (!(a > 0) || !p.who) continue;
       const actual = Math.round(a * unit), due = useRate ? Math.round(a * it.rate) : actual, b = get(p.who);
-      b.actual += actual; b.due += due; b.lines.push({ memo: x.memo || '', date: x.date || '', cur: x.cur, amt: a, actual, due });
+      b.actual += actual; b.due += due; b.lines.push({ memo: x.memo || '', date: x.date || '', cur: x.cur, amt: a, actual, due, rate: useRate ? +it.rate : 0 });
     }
   }
   for (const it of PX.list) if (String(it.id).startsWith('r_') && per[it.who]) per[it.who].got += +it.krw || 0;
@@ -1590,9 +1592,10 @@ function sheetPxList(t) {
   root => $$('[data-pid]', root).forEach(li => { li.onclick = () => sheetPxRecv(t, li.dataset.pid); }));
 }
 // 정산표(글): 구매 내역 + 실제금액 + 수수료 = 합계, 받은 돈을 뺀 보내실 금액
+// 받는 사람에게 나가는 정산표: 구매금액×청구환율=받을 금액만 보여준다 (실제금액·수수료는 내 정산 탭에만 있다)
+const pxLine = (t, l) => `${l.memo || '구매'} ${l.cur === t.home ? won(l.amt) : `${money(l.amt, l.cur)}${l.rate ? `×${nf(l.rate, 2)}=${won(l.due)}` : ` → ${won(l.due)}`}`}`;
 function pxTextOf(t, b, o) {
-  const line = l => `· ${l.memo || '구매'} ${l.cur === t.home ? won(l.amt) : money(l.amt, l.cur)} → ${won(l.due)}`;
-  const out = [`[${t.name} 대리구매 정산]`, `받는 분: ${b.who}`, '', '■ 구매 내역', ...b.lines.map(line), '', `실제금액 ${won(b.actual)}${pxFee(b)} = ${won(b.due)}`];
+  const out = [`[${t.name} 대리구매 정산]`, `받는 분: ${b.who}`, '', '■ 구매 내역', ...b.lines.map(l => `· ${pxLine(t, l)}`), '', `합계 ${won(b.due)}`];
   if (b.got) out.push(`이미 받은 금액 ${won(b.got)}`);
   out.push(`보내실 금액 ${won(o.pay)}`);
   if (o.bank) out.push('', `■ 입금 계좌${bankWho()}`, o.bank);
@@ -1603,7 +1606,7 @@ async function pxBlob(t, b, o) {
   const FONT = '"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif', K = 2, W = 720, P = 40, bank = o.bank || '', note = o.note || '';
   try { await Promise.all([document.fonts.load(`400 24px ${FONT}`), document.fonts.load(`700 24px ${FONT}`)]); } catch { /* 글꼴을 못 불러와도 기본 글꼴로 그려요 */ }
   const items = b.lines.slice(0, 6), more = b.lines.length - items.length;
-  const sum = [['실제금액', won(b.actual)], ...(b.fee ? [['수수료', `${b.fee > 0 ? '+' : '-'}${won(Math.abs(b.fee))}`]] : []), ...(b.got ? [['이미 받은 금액', `-${won(b.got)}`]] : [])];
+  const sum = [['합계', won(b.due)], ...(b.got ? [['이미 받은 금액', `-${won(b.got)}`]] : [])];
   const mctx = document.createElement('canvas').getContext('2d'); mctx.font = `400 24px ${FONT}`;
   const noteLines = note ? (() => { const out = []; for (const para of note.split('\n')) { let line = ''; for (const ch of para) { if (line && mctx.measureText(line + ch).width > W - P * 2) { out.push(line); line = ch; } else line += ch; } out.push(line); } return out.slice(0, 8); })() : [];
   const H = 150 + 56 + items.length * 52 + (more > 0 ? 40 : 0) + 24 + sum.length * 54 + 110 + (bank ? 98 : 0) + (noteLines.length ? 16 + noteLines.length * 34 : 0) + 70;
@@ -1622,7 +1625,7 @@ async function pxBlob(t, b, o) {
   y += 38; txt('구매 내역', P, y, 20, 700, col.mute); y += 18;
   for (const l of items) {
     x.fillStyle = col.line; x.fillRect(P, y, W - P * 2, 1); y += 34;
-    txt(l.memo || '구매', P, y, 22, 400, col.ink, 'left', 300); txt(l.cur === t.home ? won(l.amt) : money(l.amt, l.cur), 500, y, 20, 400, col.mute, 'right'); txt(won(l.due), W - P, y, 22, 700, col.ink, 'right'); y += 18;
+    txt(l.memo || '구매', P, y, 22, 400, col.ink, 'left', 220); txt(l.cur === t.home ? '' : `${money(l.amt, l.cur)}${l.rate ? `×${nf(l.rate, 2)}` : ''}`, 520, y, 20, 400, col.mute, 'right'); txt(won(l.due), W - P, y, 22, 700, col.ink, 'right'); y += 18;
   }
   if (more > 0) { txt(`외 ${more}건`, P, y + 26, 20, 400, col.mute); y += 40; }
   y += 24;
@@ -1645,6 +1648,7 @@ async function sheetPxBill(t, who) {
     <div data-prev></div><div class="settle-btns" data-sact></div>
     <div class="fld sm-edit"><span class="fl">보내기 전에 고치기</span>
       <label class="sm-row"><span>보내실 금액</span><span class="sp-amt"><input inputmode="decimal" autocomplete="off" data-pay value="${esc(gnum(d.pay))}" aria-label="보내실 금액"><em>원</em></span></label>
+      <p class="hint" style="margin:8px 0 0">내 참고 (정산표에는 안 나가요): 실제 ${won(b.actual)}${pxFee(b)}</p>
       <label class="sm-lbl" for="pxb-note">추가 문구</label><textarea id="pxb-note" rows="2" maxlength="200" placeholder="예) 이번 주 안에 보내 주세요. 고마워요!"></textarea>
       <label class="bank-chk"><input type="checkbox" data-bankchk${d.bankOn ? ' checked' : ''}><span>입금 계좌 넣기</span></label>
       <input id="pxb-bank" maxlength="60" autocomplete="off" placeholder="예) 국민 123-456-789012 홍길동" value="${esc(d.bank)}"></div></div>`,
@@ -2645,8 +2649,8 @@ function sheetExpense(t, id) {
         const blank = on.filter(n => !(parseNum(d.shares[n]) >= 0)), auto = blank.length && total > sum ? (total - sum) / blank.length : 0;
         shHint.textContent = !(total > 0) ? '위에서 총 금액을 먼저 넣어 주세요.' : sum > total + 0.005 ? '적은 금액의 합이 총액보다 커요.'
           : blank.length ? `남은 ${nf(total - sum, 2)}${unit()}은 ${blank.join(', ')}이(가) ${nf(auto, 2)}${unit()}씩 나눠요.` : Math.abs(sum - total) > 0.005 ? `모두 적으면 합이 총액과 같아야 해요 (차이 ${nf(total - sum, 2)}${unit()}).` : '';
-        $$('.sp-amt em', root).forEach(e => { e.textContent = unit(); });
-        $$('.sp-amt input', root).forEach(i => { const n = i.dataset.sh, off = !on.includes(n); i.disabled = off; i.placeholder = !off && blank.includes(n) && auto > 0 ? nf(auto, 2) : ''; });
+        $$('[data-shares] .sp-amt em', root).forEach(e => { e.textContent = unit(); });
+        $$('[data-shares] .sp-amt input', root).forEach(i => { const n = i.dataset.sh, off = !on.includes(n); i.disabled = off; i.placeholder = !off && blank.includes(n) && auto > 0 ? nf(auto, 2) : ''; });
       };
       function drawShares() {
         shTog.textContent = d.shareOn ? '똑같이 나누기' : '수기계산';
@@ -2713,7 +2717,7 @@ function sheetExpense(t, id) {
         : ok.map(p => `${p.who.trim()} ${nf(parseNum(p.amt), 2)}${pxUnit()}${foreign && rate ? ` → ${won(parseNum(p.amt) * rate)}` : ''}`).join(' · ') + (total > 0 && sum > total + 0.005 ? ' (사람별 합이 지출보다 커요)' : '');
     };
     const pxDraw = () => {
-      pxRows.innerHTML = px.people.map((p, i) => `<li class="px-row"><input class="px-who" data-pw="${i}" value="${esc(p.who)}" placeholder="받을 사람" autocomplete="off" aria-label="받을 사람"><span class="sp-amt"><input inputmode="decimal" autocomplete="off" data-pa="${i}" value="${esc(gnum(p.amt))}" aria-label="금액"><em></em></span>${px.people.length > 1 ? `<button type="button" class="x" data-pd="${i}" aria-label="지우기">✕</button>` : ''}</li>`).join('');
+      pxRows.innerHTML = px.people.map((p, i) => `<li class="px-row"><input class="px-who" data-pw="${i}" value="${esc(p.who)}" placeholder="받을 사람" autocomplete="off" aria-label="받을 사람"><span class="px-amt"><input inputmode="decimal" autocomplete="off" data-pa="${i}" value="${esc(gnum(p.amt))}" aria-label="금액"><em></em></span>${px.people.length > 1 ? `<button type="button" class="x" data-pd="${i}" aria-label="지우기">✕</button>` : ''}</li>`).join('');
       pxHint();
     };
     pxShow = () => { pxBox.hidden = !(d.cat === PROXY_CAT && pxMine(t, d.payer)); if (!pxBox.hidden) pxDraw(); };
