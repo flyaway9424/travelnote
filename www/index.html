@@ -785,6 +785,10 @@ body{-webkit-font-smoothing:antialiased}
 .px-pay{display:flex;align-items:center;gap:12px;margin-top:12px}.px-pay .link{margin-left:auto;font-size:.88rem;color:var(--ink-2)}
 .px-amt{display:flex;align-items:baseline;gap:4px}.px-amt em{font-style:normal;color:var(--ink-2);font-size:.8rem}
 .fld .px-amt input{width:6.5em;min-height:0;text-align:right;font-weight:600;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:4px 2px}.fld .px-amt input:focus{outline:none;border-bottom-color:var(--green)}
+.px-cfg{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;margin:8px 0 4px;font-size:.88rem;color:var(--ink-2)}
+.px-cfg input{width:5em;min-height:0;text-align:right;font-weight:600;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:2px 2px;color:var(--ink)}.px-cfg input:focus{outline:none;border-bottom-color:var(--green)}
+.px-sub td{font-size:.9rem;color:var(--ink-2)}
+.sm-row small{display:block;margin-top:2px;font-size:.74rem;font-weight:400;color:var(--ink-2)}
 .px-rate{margin:4px 0 6px}.px-rate>span{display:block;font-size:.82rem;color:var(--ink-2);margin-bottom:2px}
 .px-rows{list-style:none;margin:6px 0 0;padding:0;border-top:2px solid var(--ink)}
 .px-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--line)}
@@ -887,7 +891,7 @@ function computeLedger(trip) {
     lots[e.id] = L;
   }
 
-  const out = { exp: {}, lots, pools: [], total: 0, byKind: { cash: 0, live: 0, home: 0 }, byCat: {}, byCur: {}, byDay: {}, sep: { total: 0, byCat: {}, byDay: {} }, members: {}, transfers: [], shortCount: 0, settled: 0 };
+  const out = { exp: {}, lots, pools: [], total: 0, byKind: { cash: 0, live: 0, home: 0 }, byCat: {}, byCur: {}, byDay: {}, sep: { total: 0, byCat: {}, byDay: {} }, grand: { total: 0, byKind: { cash: 0, live: 0, home: 0 }, byCur: {} }, members: {}, transfers: [], shortCount: 0, settled: 0 };
   for (const m of members) out.members[m] = { paid: 0, share: 0 };
 
   for (const x of [...(trip.expenses || [])].sort(byOrd)) {
@@ -927,6 +931,9 @@ function computeLedger(trip) {
     out.exp[x.id] = r;
 
     const cat = x.cat || '기타', sep = isSep(x);
+    // 실제로 쓴 돈 전부(따로 계산 포함): 맨 위 합계·결제 방식 줄·예산에 쓴다
+    out.grand.total += r.krw; out.grand.byKind[r.kind] += r.krw;
+    const gc = out.grand.byCur[x.cur] || (out.grand.byCur[x.cur] = { amount: 0, krw: 0 }); gc.amount = r6(gc.amount + amt); gc.krw += r.krw;
     if (sep) {   // 따로 계산 분류: 지금까지 쓴 돈·통계에는 넣지 않고 따로 모은다
       out.sep.total += r.krw; out.sep.byCat[cat] = (out.sep.byCat[cat] || 0) + r.krw;
       out.sep.byDay[x.date || ''] = (out.sep.byDay[x.date || ''] || 0) + r.krw;
@@ -1260,7 +1267,7 @@ function homeHtml() {
     ${list.length ? `<ul class="trip-list">${list.map(t => {
       const L = computeLedger(t);
       return `<li><button class="trip-card" data-act="openTrip" data-id="${t.id}"><span class="tc-name">${esc(t.name)}</span><span class="dd">${esc(dday(t))}</span>
-        <span class="tc-date">${fmtRange(t)}${(t.uids || []).length > 1 ? `<span class="tc-ppl">함께 ${t.uids.length}명</span>` : ''}</span><span class="tc-sum">${won(L.total)} 사용</span></button></li>`;
+        <span class="tc-date">${fmtRange(t)}${(t.uids || []).length > 1 ? `<span class="tc-ppl">함께 ${t.uids.length}명</span>` : ''}</span><span class="tc-sum">${won(L.grand.total)} 사용</span></button></li>`;
     }).join('')}</ul>`
     : `<div class="empty">아직 만든 여행이 없어요. 여행을 만들고 환전과 지출을 기록해 보세요.<br>
        <button class="btn" data-act="demo">예시 여행 열어보기</button></div>`}
@@ -1345,8 +1352,8 @@ setInterval(tick, 30000);
 function tabMoney(t, L) {
   const v = S.mview;
   const fx = t.curs.length || t.exchanges.length;
-  const fxs = Object.entries(L.byCur).filter(([c]) => c !== t.home).map(([c, x]) => money(x.amount, c)).join(', ');
-  return `<div class="sum-bar"><div class="sum-main"><span class="sum-lbl">지금까지 쓴 돈</span><b class="sum-total">${won(L.total)}</b>${fxs ? `<span class="sum-fx">${fxs}</span>` : ''}${sepLine(L)}</div>
+  const fxs = Object.entries(L.grand.byCur).filter(([c]) => c !== t.home).map(([c, x]) => money(x.amount, c)).join(', ');
+  return `<div class="sum-bar"><div class="sum-main"><span class="sum-lbl">지금까지 쓴 돈</span><b class="sum-total">${won(L.grand.total)}</b>${fxs ? `<span class="sum-fx">${fxs}</span>` : ''}${sepLine(L)}</div>
       <div class="sum-acts"><button class="btn primary" data-act="addExp">지출 기록</button>${fx ? '<button class="btn" data-act="addEx">환전</button>' : ''}</div></div>` +
     summaryHtml(t, L) +
     (fx ? walletHtml(t, L) : '') +
@@ -1356,18 +1363,18 @@ function tabMoney(t, L) {
 }
 function sepLine(L) {   // 예: 따로 계산 · 기념품·선물 120,000원 (누르면 그 분류 목록)
   const rows = SEP_CATS.map(c => c[1]).filter(n => L.sep.byCat[n] > 0);
-  return rows.length ? `<span class="sum-sep">따로 계산 · ${rows.map(n => `<button type="button" class="link" data-act="statCat" data-cat="${esc(n)}">${esc(n)} ${won(L.sep.byCat[n])}</button>`).join(' · ')}</span>` : '';
+  return rows.length ? `<span class="sum-sep">이 중 따로 계산 · ${rows.map(n => `<button type="button" class="link" data-act="statCat" data-cat="${esc(n)}">${esc(n)} ${won(L.sep.byCat[n])}</button>`).join(' · ')}</span>` : '';
 }
 function summaryHtml(t, L) {
   const b = +t.budget || 0;
-  const fx = Object.entries(L.byCur).filter(([c]) => c !== t.home).map(([c, v]) => `<span><b>${money(v.amount, c)}</b></span>`).join('');
-  const over = b && L.total > b;
+  const fx = Object.entries(L.grand.byCur).filter(([c]) => c !== t.home).map(([c, v]) => `<span><b>${money(v.amount, c)}</b></span>`).join('');
+  const over = b && L.grand.total > b;
   return `<section class="summary">
-    ${b ? `<div class="budget"><div class="bar ${over ? 'over' : ''}"><i style="width:${Math.min(100, L.total / b * 100)}%"></i></div>
-      <p>${over ? `예산 ${won(b)}보다 ${won(L.total - b)} 더 썼어요` : `예산 ${won(b)} 중 ${won(b - L.total)} 남았어요`}</p></div>` : ''}
-    ${t.curs.length || t.exchanges.length ? `<dl class="kinds"><div><dt>환전한 돈에서</dt><dd>${won(L.byKind.cash)}</dd></div>
-      <div class="k-live"><dt>실시간 결제</dt><dd>${won(L.byKind.live)}</dd></div>
-      <div><dt>원화 결제</dt><dd>${won(L.byKind.home)}</dd></div></dl>` : ''}
+    ${b ? `<div class="budget"><div class="bar ${over ? 'over' : ''}"><i style="width:${Math.min(100, L.grand.total / b * 100)}%"></i></div>
+      <p>${over ? `예산 ${won(b)}보다 ${won(L.grand.total - b)} 더 썼어요` : `예산 ${won(b)} 중 ${won(b - L.grand.total)} 남았어요`}</p></div>` : ''}
+    ${t.curs.length || t.exchanges.length ? `<dl class="kinds"><div><dt>환전한 돈에서</dt><dd>${won(L.grand.byKind.cash)}</dd></div>
+      <div class="k-live"><dt>실시간 결제</dt><dd>${won(L.grand.byKind.live)}</dd></div>
+      <div><dt>원화 결제</dt><dd>${won(L.grand.byKind.home)}</dd></div></dl>` : ''}
     ${L.shortCount ? `<p class="warn">환전한 돈보다 많이 쓴 지출이 ${L.shortCount}건 있어요. 부족한 부분은 가장 최근 환전 환율로 임시 계산했어요. 환전 기록을 추가하면 다시 계산돼요.</p>` : ''}
   </section>`;
 }
@@ -1500,7 +1507,7 @@ function statsHtml(t, L) {
   const mx = Math.max(1, ...dates.map(d => dayTot[d] || 0));
   const colLbl = d => d === 'pre' ? '여행 전' : d === 'post' ? '여행 후' : d ? fmtShort(d) : '미정';
   return `${dayBarHtml(dates, days, S.sdays, 'sday')}
-    <section class="st-card"><div class="st-sub">${S.sdays.length ? '고른 날 지출' : '전체 지출'}</div><div class="st-big">${won(g.total)}</div>
+    <section class="st-card"><div class="st-sub">${S.sdays.length ? '고른 날 일반 지출' : '일반 지출 (따로 계산 제외)'}</div><div class="st-big">${won(g.total)}</div>
       ${catRows.length ? `<div class="dn">${donutSvg(catRows, g.total)}<div class="lg">${catRows.map(([k, v]) => `<div role="button" tabindex="0" data-act="statCat" data-cat="${esc(k)}"><i style="background:${CAT_C[k] || CAT_C.기타}"></i><span>${esc(k)}<small>${pct(v)}</small></span><b>${won(v)}</b></div>`).join('')}</div></div>` : `<p class="muted" style="margin:10px 0 0">${S.sdays.length ? '고른 날에는' : ''} 일반 지출이 없어요.</p>`}
       ${td.length && tripSum > 0 ? `<div class="kp1">하루 평균 (여행 중)<b>${won(tripSum / td.length)}</b></div>` : ''}</section>
     ${sepRows.length ? `<section class="stat"><h3>따로 계산<small class="muted"> 위 합계에는 안 들어가요</small></h3>${barsHtml(sepRows, Math.max(1, ...sepRows.map(r => r[1])))}</section>` : ''}
@@ -1536,26 +1543,43 @@ const pxMe = () => Mine.on() ? (S.user && S.user.nick) : '';
 const pxMine = (t, payer) => { const me = pxMe(); return !me || !t.members.includes(me) || payer === me; };   // 낸 사람(나)에게만 보인다
 // 사람별 받을 돈: 실제금액(내 원가) + 수수료(청구 환율로 받는 만큼의 차이)
 function pxBills(t, L) {
-  const per = {}, get = n => per[n] || (per[n] = { who: n, actual: 0, due: 0, got: 0, lines: [] });
+  const per = {}, get = n => per[n] || (per[n] = { who: n, actual: 0, calc: 0, got: 0, fixed: null, lines: [] });
+  const cfg = {}; for (const it of PX.list) if (String(it.id).startsWith('c_')) cfg[it.cur] = +it.rate || 0;   // 정산 탭에서 정한 청구 환율(통화별)
   for (const it of PX.list) {
     if (!String(it.id).startsWith('e_')) continue;
     const x = t.expenses.find(e => 'e_' + e.id === it.id), r = x && L.exp[x.id];
     if (!x || x.cat !== PROXY_CAT || !r) continue;   // 지출이 지워졌거나 분류가 바뀌면 계산에서 빠진다
-    const unit = r.krw / (+x.amount || 1), useRate = +it.rate > 0 && x.cur !== t.home;
+    const unit = r.krw / (+x.amount || 1), rate = x.cur in cfg ? cfg[x.cur] : (+it.rate || 0), useRate = rate > 0 && x.cur !== t.home;   // 정산 탭 환율이 우선, 없으면 예전 입력값
     for (const p of it.people || []) {
       const a = +p.amt || 0; if (!(a > 0) || !p.who) continue;
-      const actual = Math.round(a * unit), due = useRate ? Math.round(a * it.rate) : actual, b = get(p.who);
-      b.actual += actual; b.due += due; b.lines.push({ memo: x.memo || '', date: x.date || '', cur: x.cur, amt: a, actual, due, rate: useRate ? +it.rate : 0 });
+      const actual = Math.round(a * unit), due = useRate ? Math.round(a * rate) : actual, b = get(p.who);
+      b.actual += actual; b.calc += due; b.lines.push({ memo: x.memo || '', date: x.date || '', cur: x.cur, amt: a, actual, due, rate: useRate ? rate : 0, payer: x.payer || t.members[0] });
     }
   }
-  for (const it of PX.list) if (String(it.id).startsWith('r_') && per[it.who]) per[it.who].got += +it.krw || 0;
-  return Object.values(per).map(b => ({ ...b, fee: b.due - b.actual, left: b.due - b.got }));
+  for (const it of PX.list) {
+    const id = String(it.id);
+    if (id.startsWith('o_') && per[it.who] && +it.due > 0) per[it.who].fixed = +it.due;   // 원화로 받을 금액을 직접 정한 사람
+    else if (id.startsWith('r_') && per[it.who]) per[it.who].got += +it.krw || 0;
+  }
+  return Object.values(per).map(b => { const due = b.fixed != null ? b.fixed : b.calc; return { ...b, due, fee: due - b.actual, left: due - b.got }; });
 }
+// 낸 사람별 대리구매 받을 돈 합계 (정산 표의 '└ 대리구매' 줄용: 나만 보는 기록이라 낸 사람 화면에만 생긴다)
+function pxByPayer(t, L) {
+  const out = {};
+  for (const b of pxBills(t, L)) { const p = b.lines[0].payer, o = out[p] || (out[p] = { due: 0, got: 0, left: 0 }); o.due += b.due; o.got += b.got; o.left += b.left; }
+  return out;
+}
+document.addEventListener('change', e => {   // 정산 탭의 청구 환율 칸
+  const el = e.target, c = el && el.dataset && el.dataset.pxcfg; if (!c) return;
+  const v = parseNum(el.value); PX.put({ id: 'c_' + c, kind: 'cfg', cur: c, rate: v > 0 ? v : 0, ts: Date.now() }); render();
+});
 const pxFee = b => b.fee ? ` ${b.fee > 0 ? '+' : '-'} 수수료 ${won(Math.abs(b.fee))}` : '';
 function pxSection(t, L) {
   const bills = pxBills(t, L); if (!bills.length) return '';
+  const curs = [...new Set(bills.flatMap(b => b.lines.map(l => l.cur)).filter(c => c !== t.home))], rateOf = c => (bills.flatMap(b => b.lines).find(l => l.cur === c && l.rate) || {}).rate || '';
   const np = PX.list.filter(i => String(i.id).startsWith('r_')).length;
   return `<section class="stat"><h3>대리구매 받을 돈<small class="muted"> 나만 보여요</small></h3>
+    ${curs.map(c => `<label class="px-cfg">청구 환율 <span>1 ${esc(ci(c).name)} =</span><input inputmode="decimal" autocomplete="off" data-pxcfg="${esc(c)}" value="${esc(gnum(rateOf(c)))}" placeholder="예) 175" aria-label="청구 환율"><span>원</span></label>`).join('')}
     <ul class="transfers">${bills.map(b => `<li class="px-li" role="button" tabindex="0" data-act="pxBill" data-who="${esc(b.who)}"><span><b>${esc(b.who)}</b><small>실제 ${won(b.actual)}${pxFee(b)}</small></span><span class="px-r"><b>${won(b.due)}</b><small${b.left <= 0 ? ' class="px-ok"' : ''}>${b.left > 0 ? (b.got ? `받음 ${won(b.got)} · 남음 ${won(b.left)}` : '아직 못 받았어요') : b.left < 0 ? `${won(-b.left)} 더 받았어요` : '받음 완료'}</small></span></li>`).join('')}</ul>
     <div class="px-pay"><button type="button" class="btn small" data-act="pxRecv">받은 돈 기록</button>${np ? `<button type="button" class="link" data-act="pxList">받은 내역 ${np}건 ›</button>` : ''}</div>
     <p class="hint" style="margin-top:6px">사람 줄을 누르면 그 사람에게 보낼 정산표를 만들어요.</p></section>`;
@@ -1593,9 +1617,9 @@ function sheetPxList(t) {
 }
 // 정산표(글): 구매 내역 + 실제금액 + 수수료 = 합계, 받은 돈을 뺀 보내실 금액
 // 받는 사람에게 나가는 정산표: 구매금액×청구환율=받을 금액만 보여준다 (실제금액·수수료는 내 정산 탭에만 있다)
-const pxLine = (t, l) => `${l.memo || '구매'} ${l.cur === t.home ? won(l.amt) : `${money(l.amt, l.cur)}${l.rate ? `×${nf(l.rate, 2)}=${won(l.due)}` : ` → ${won(l.due)}`}`}`;
+const pxLine = (t, l, fixed) => `${l.memo || '구매'} ${l.cur === t.home ? won(l.amt) : fixed ? money(l.amt, l.cur) : `${money(l.amt, l.cur)}${l.rate ? `×${nf(l.rate, 2)}=${won(l.due)}` : ` → ${won(l.due)}`}`}`;
 function pxTextOf(t, b, o) {
-  const out = [`[${t.name} 대리구매 정산]`, `받는 분: ${b.who}`, '', '■ 구매 내역', ...b.lines.map(l => `· ${pxLine(t, l)}`), '', `합계 ${won(b.due)}`];
+  const out = [`[${t.name} 대리구매 정산]`, `받는 분: ${b.who}`, '', '■ 구매 내역', ...b.lines.map(l => `· ${pxLine(t, l, b.fixed != null)}`), '', `합계 ${won(b.due)}`];
   if (b.got) out.push(`이미 받은 금액 ${won(b.got)}`);
   out.push(`보내실 금액 ${won(o.pay)}`);
   if (o.bank) out.push('', `■ 입금 계좌${bankWho()}`, o.bank);
@@ -1625,7 +1649,7 @@ async function pxBlob(t, b, o) {
   y += 38; txt('구매 내역', P, y, 20, 700, col.mute); y += 18;
   for (const l of items) {
     x.fillStyle = col.line; x.fillRect(P, y, W - P * 2, 1); y += 34;
-    txt(l.memo || '구매', P, y, 22, 400, col.ink, 'left', 220); txt(l.cur === t.home ? '' : `${money(l.amt, l.cur)}${l.rate ? `×${nf(l.rate, 2)}` : ''}`, 520, y, 20, 400, col.mute, 'right'); txt(won(l.due), W - P, y, 22, 700, col.ink, 'right'); y += 18;
+    txt(l.memo || '구매', P, y, 22, 400, col.ink, 'left', 220); txt(l.cur === t.home ? '' : `${money(l.amt, l.cur)}${l.rate && b.fixed == null ? `×${nf(l.rate, 2)}` : ''}`, 520, y, 20, 400, col.mute, 'right'); txt(b.fixed != null ? '' : won(l.due), W - P, y, 22, 700, col.ink, 'right'); y += 18;
   }
   if (more > 0) { txt(`외 ${more}건`, P, y + 26, 20, 400, col.mute); y += 40; }
   y += 24;
@@ -1637,7 +1661,7 @@ async function pxBlob(t, b, o) {
   return new Promise(r => c.toBlob(r, 'image/png'));
 }
 async function sheetPxBill(t, who) {
-  const L = computeLedger(t), b = pxBills(t, L).find(x => x.who === who); if (!b) return;
+  const L = computeLedger(t); let b = pxBills(t, L).find(x => x.who === who); if (!b) return;
   const saved = await Bank.load();
   const d = { mode: 'img', pay: String(Math.max(0, b.left)), note: '', bank: saved || '', bankOn: !!saved && bankUse.get() };
   const name = `대리구매정산_${fileSafe(who)}.png`; let url = null, file = null, timer = 0, seq = 0;
@@ -1647,6 +1671,7 @@ async function sheetPxBill(t, who) {
     <div class="sm-seg"><button type="button" data-smode="img" class="on">이미지</button><button type="button" data-smode="text">글</button></div>
     <div data-prev></div><div class="settle-btns" data-sact></div>
     <div class="fld sm-edit"><span class="fl">보내기 전에 고치기</span>
+      <label class="sm-row"><span>받을 금액 정하기<small>원화로 받기 · 비우면 환율로 계산해요</small></span><span class="sp-amt"><input inputmode="decimal" autocomplete="off" data-fix value="${b.fixed != null ? esc(gnum(b.fixed)) : ''}" placeholder="${esc(gnum(b.calc))}" aria-label="받을 금액"><em>원</em></span></label>
       <label class="sm-row"><span>보내실 금액</span><span class="sp-amt"><input inputmode="decimal" autocomplete="off" data-pay value="${esc(gnum(d.pay))}" aria-label="보내실 금액"><em>원</em></span></label>
       <p class="hint" style="margin:8px 0 0">내 참고 (정산표에는 안 나가요): 실제 ${won(b.actual)}${pxFee(b)}</p>
       <label class="sm-lbl" for="pxb-note">추가 문구</label><textarea id="pxb-note" rows="2" maxlength="200" placeholder="예) 이번 주 안에 보내 주세요. 고마워요!"></textarea>
@@ -1677,6 +1702,12 @@ async function sheetPxBill(t, who) {
       later();
     };
     chk.onchange = () => { d.bankOn = chk.checked; bankUse.set(d.bankOn); later(); };
+    w.onchange = e => {   // 받을 금액을 원화로 정하면 저장하고, 환율 계산 대신 그 금액으로 정산표를 만든다
+      if (e.target.dataset.fix == null) return;
+      const v = Math.round(parseNum(e.target.value));
+      if (v > 0) PX.put({ id: 'o_' + who, kind: 'ov', who, due: v, ts: Date.now() }); else PX.del('o_' + who);
+      b = pxBills(t, computeLedger(t)).find(x => x.who === who) || b; d.pay = String(Math.max(0, b.left)); $('[data-pay]', w).value = d.pay; render(); draw();
+    };
     w.onclick = e => { const m = e.target.closest('[data-smode]'); if (!m) return; d.mode = m.dataset.smode; $$('[data-smode]', w).forEach(x => x.classList.toggle('on', x === m)); draw(); };
     draw();
   },
@@ -1847,8 +1878,9 @@ async function sheetSettle(t, mode) {
 }
 function settleHtml(t, L) {
   if (t.members.length < 2) return `<p class="empty">함께 가는 사람을 <button class="link" data-act="tripSettings">여행 설정</button>에서 추가하면, 누가 누구에게 얼마를 보내면 되는지 계산해 드려요.</p>`;
-  const rows = Object.entries(L.members).map(([n, v]) => { const net = netOf(v), io = (v.sent ? '보냄 ' + won(v.sent) : '') + (v.sent && v.recv ? ' · ' : '') + (v.recv ? '받음 ' + won(v.recv) : '');
-    return `<tr><td>${esc(n)}</td><td>${won(v.paid)}</td><td>${won(v.share)}</td><td class="${net > 0 ? 'plus' : net < 0 ? 'minus' : ''}">${net > 0 ? '받을 돈 ' + won(net) : net < 0 ? '보낼 돈 ' + won(-net) : io ? '완료 ✓' : '없음'}${io ? `<br><small class="settle-io">${io}</small>` : ''}</td></tr>`; }).join('');
+  const pxp = pxByPayer(t, L);
+  const rows = Object.entries(L.members).map(([n, v]) => { const net = netOf(v), io = (v.sent ? '보냄 ' + won(v.sent) : '') + (v.sent && v.recv ? ' · ' : '') + (v.recv ? '받음 ' + won(v.recv) : ''), q = pxp[n], sub = q ? `<tr class="px-sub"><td>└ 대리구매</td><td></td><td>${won(q.due)}</td><td class="${q.left > 0 ? 'plus' : ''}">${q.left > 0 ? '받을 돈 ' + won(q.left) : '완료 ✓'}${q.got ? `<br><small class="settle-io">받음 ${won(q.got)}</small>` : ''}</td></tr>` : '';
+    return `<tr><td>${esc(n)}</td><td>${won(v.paid)}</td><td>${won(v.share - (q ? q.due : 0))}</td><td class="${net > 0 ? 'plus' : net < 0 ? 'minus' : ''}">${net > 0 ? '받을 돈 ' + won(net) : net < 0 ? '보낼 돈 ' + won(-net) : io ? '완료 ✓' : '없음'}${io ? `<br><small class="settle-io">${io}</small>` : ''}</td></tr>${sub}`; }).join('');
   // 입금 기록이 하나라도 있으면 진행 상태를 보여 준다 (남은 돈 0 = 정산 완료, 지출이 더 생기면 다시 '정산 중')
   const left = L.transfers.reduce((s, x) => s + x.krw, 0), all = L.settled + left;
   // 입금 내역은 접어 두고 '입금 내역 ›'을 눌러야 열린다
@@ -2545,7 +2577,6 @@ function sheetExpense(t, id) {
         <div class="chips" data-xcats>${catsFor(t).map(c => `<button type="button" data-v="${c}" aria-pressed="false">${catIc(c, true)}${c}</button>`).join('')}</div>
         <p class="hint" data-xhint></p><p class="hint">영수증 사진은 원래 기록에만 남아요.</p></div></div>
     <div class="fld" data-pxbox hidden><span class="fl">대리구매 받을 돈 <small class="muted">나만 보여요</small></span>
-      <div class="px-rate" data-pxratebox><span data-pxcur></span><div class="amt-in"><input id="px-rate" inputmode="decimal" autocomplete="off" placeholder="청구 환율 (예: 175)" aria-label="청구 환율"><span>원</span></div></div>
       <ul class="px-rows" data-pxrows></ul>
       <button type="button" class="link" data-pxadd>+ 사람 추가</button>
       <p class="hint" data-pxhint></p></div>
@@ -2709,22 +2740,19 @@ function sheetExpense(t, id) {
     const px = { rate: pxOld && pxOld.rate ? String(pxOld.rate) : '', people: pxOld && (pxOld.people || []).length ? pxOld.people.map(p => ({ who: p.who, amt: String(p.amt) })) : [{ who: '', amt: '' }] };
     const pxBox = $('[data-pxbox]', root), pxRows = $('[data-pxrows]', root), pxHintEl = $('[data-pxhint]', root), pxUnit = () => d.cur === t.home ? '원' : d.cur;
     const pxHint = () => {
-      const foreign = d.cur !== t.home, rate = parseNum(px.rate) > 0 ? parseNum(px.rate) : 0;
-      $('[data-pxratebox]', root).hidden = !foreign; $('[data-pxcur]', root).textContent = foreign ? `1 ${ci(d.cur).name} =` : '';
       $$('[data-pxrows] em', root).forEach(el => { el.textContent = pxUnit(); });
       const total = parseNum(d.amount) || 0, ok = px.people.filter(p => p.who.trim() && parseNum(p.amt) > 0), sum = ok.reduce((n, p) => n + parseNum(p.amt), 0);
-      pxHintEl.textContent = !ok.length ? '받을 사람과 금액을 적으면 정산 탭에서 받을 돈을 볼 수 있어요.'
-        : ok.map(p => `${p.who.trim()} ${nf(parseNum(p.amt), 2)}${pxUnit()}${foreign && rate ? ` → ${won(parseNum(p.amt) * rate)}` : ''}`).join(' · ') + (total > 0 && sum > total + 0.005 ? ' (사람별 합이 지출보다 커요)' : '');
+      pxHintEl.textContent = !ok.length ? '받을 사람과 현지 금액만 적어 두세요. 청구 환율과 원화 금액은 정산 탭에서 정해요.'
+        : `합계 ${nf(sum, 2)}${pxUnit()}${total > 0 ? ` / 지출 ${nf(total, 2)}${pxUnit()}` : ''}${total > 0 && sum > total + 0.005 ? ' (사람별 합이 지출보다 커요)' : ''}`;
     };
     const pxDraw = () => {
       pxRows.innerHTML = px.people.map((p, i) => `<li class="px-row"><input class="px-who" data-pw="${i}" value="${esc(p.who)}" placeholder="받을 사람" autocomplete="off" aria-label="받을 사람"><span class="px-amt"><input inputmode="decimal" autocomplete="off" data-pa="${i}" value="${esc(gnum(p.amt))}" aria-label="금액"><em></em></span>${px.people.length > 1 ? `<button type="button" class="x" data-pd="${i}" aria-label="지우기">✕</button>` : ''}</li>`).join('');
       pxHint();
     };
     pxShow = () => { pxBox.hidden = !(d.cat === PROXY_CAT && pxMine(t, d.payer)); if (!pxBox.hidden) pxDraw(); };
-    $('#px-rate', root).value = px.rate;
     pxBox.oninput = e => {
       const el = e.target;
-      if (el.dataset.pw != null) px.people[+el.dataset.pw].who = el.value; else if (el.dataset.pa != null) px.people[+el.dataset.pa].amt = el.value; else if (el.id === 'px-rate') px.rate = el.value; else return;
+      if (el.dataset.pw != null) px.people[+el.dataset.pw].who = el.value; else if (el.dataset.pa != null) px.people[+el.dataset.pa].amt = el.value; else return;
       pxHint();
     };
     pxBox.onclick = e => {
