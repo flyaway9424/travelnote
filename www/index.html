@@ -794,6 +794,14 @@ body{-webkit-font-smoothing:antialiased}
 .px-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--line)}
 .fld .px-who{border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:4px 2px;min-height:0}.fld .px-who:focus{outline:none;border-bottom-color:var(--green)}
 .pay-fixed{margin:0;font-weight:600}
+.cat-line{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.chips.cat-line button{flex:none}.cat-div{flex:none;width:1px;margin:4px 2px;background:var(--line)}
+.ln{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.fld .ln select{width:auto;min-height:0;padding:6px 8px;font-weight:600}.ln .px-amt,.ln-v{justify-self:end}.ln-v{font-weight:700}
+.ln-s{grid-column:1/4;justify-self:start;border:0;background:none;padding:0;font:inherit;font-size:.82rem;color:var(--ink-2)}
+.ln-dt{padding:4px 0 8px 10px;border-bottom:1px solid var(--line)}.ln-p{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0}
+.ln-p input[type=checkbox]{width:20px;height:20px;accent-color:var(--green);vertical-align:middle}.ln-ft{display:flex;justify-content:space-between;margin-top:6px}
+.fold summary{display:flex;justify-content:space-between;gap:10px;padding:13px 0;border-bottom:1px solid var(--line);cursor:pointer;list-style:none;font-size:.9rem;color:var(--ink-2)}
+.fold summary::-webkit-details-marker{display:none}.fold summary b{color:var(--ink);font-weight:600}.fold summary b::after{content:' ›'}.fold[open] summary b::after{content:' ▾'}.fold[open] summary{margin-bottom:8px}
 .cat-grp{gap:6px}.chips.cat-grp button{padding:6px 12px 6px 8px;font-size:.92rem;min-height:0}
 .sep-lbl{margin:10px 0 6px;font-size:.78rem;color:var(--ink-2)}
 .st-card{margin-top:14px;padding:16px 16px 14px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
@@ -1025,10 +1033,10 @@ const CAT_C = { 식비: '#C86D51', 카페: '#8C6A4F', 교통: '#4A7C9B', 숙박:
 const SEP_CATS = [['gift', '기념품·선물'], ['proxy', '대리구매']], SEP_DEF = { gift: true, proxy: false };
 const isSep = x => SEP_CATS.some(c => c[1] === x.cat);
 const sepOf = t => ({ ...SEP_DEF, ...(t.sep || {}) });                       // 설정값이 없는 예전 여행은 기본값(기념품·선물 켬, 대리구매 끔)
-const catChips = (t, cur) => {   // 기본 분류 한 묶음 + 따로 계산 분류 한 묶음
+const catChips = (t, cur) => {   // 한 줄: 기본 분류 | 따로 계산 분류
   const chip = c => `<button type="button" data-v="${c}" aria-pressed="${cur === c}">${catIc(c, true)}${c}</button>`;
   const sepL = catsFor(t, cur).filter(c => !CATS.includes(c));
-  return `<div class="chips cat-grp">${CATS.map(chip).join('')}</div>${sepL.length ? `<p class="sep-lbl">따로 계산 (내 소비·정산에서 빠져요)</p><div class="chips cat-grp">${sepL.map(chip).join('')}</div>` : ''}`;
+  return `<div class="chips cat-grp cat-line">${CATS.map(chip).join('')}${sepL.length ? '<i class="cat-div" aria-hidden="true"></i>' + sepL.map(chip).join('') : ''}</div>`;
 };
 const catsFor = (t, keep) => [...CATS, ...SEP_CATS.filter(([id, name]) => sepOf(t)[id] || name === keep).map(c => c[1])];
 CAT_C['기념품·선물'] = '#B0793A'; CAT_C['대리구매'] = '#6B7F8E';
@@ -2544,6 +2552,90 @@ function previewExp(t, d) {
   const r = computeLedger({ ...t, expenses: [...t.expenses.filter(e => e.id !== x.id), x] }).exp[x.id];
   return `<p class="pv-total">${won(r.krw)}</p>${breakdownHtml(x, r)}${r.short ? '<p class="warn-t" style="margin-top:6px">남은 환전 금액이 모자라요. 환전 기록을 먼저 남기거나 실시간 결제로 바꿔 주세요.</p>' : ''}`;
 }
+// ----- 나눠 적기: 한 번의 결제를 '금액 + 분류' 줄로 나눔. 첫 줄은 남은 금액이 자동. 저장하면 줄마다 한 건이 된다 -----
+function lineEditor(box, t, d, onExit) {
+  let lines = null; const multi = t.members.length > 1, unit = () => d.cur === t.home ? '원' : d.cur;
+  const isPx = L => L.cat === PROXY_CAT && pxMine(t, d.payer), pplSum = L => L.people.reduce((n, p) => n + (parseNum(p.amt) || 0), 0);
+  const amtOf = i => i ? (isPx(lines[i]) && pplSum(lines[i]) > 0 ? r6(pplSum(lines[i])) : parseNum(lines[i].amt) || 0)
+    : r6((parseNum(d.amount) || 0) - lines.slice(1).reduce((n, L, k) => n + amtOf(k + 1), 0));
+  const who = L => L.split.length ? L.split : t.members;
+  const autoSplit = L => {   // 따로 계산 분류는 낸 사람 부담이 기본
+    if (isSep(L) && !L.split.length && !Object.keys(L.shares).length) { L.split = [d.payer]; L.auto = true; }
+    else if (!isSep(L) && L.auto) { L.split = []; L.auto = false; }
+  };
+  const typed = (L, n) => String(L.shares[n] ?? '').trim() !== '';
+  const summary = L => isPx(L) ? `받을 사람 ${L.people.filter(p => p.who.trim()).length}명` : !multi ? ''
+    : who(L).some(n => typed(L, n)) ? who(L).map(n => typed(L, n) ? `${n} ${nf(parseNum(L.shares[n]) || 0, 2)}${unit()}` : n).join(' · ')
+    : !L.split.length ? '전원 똑같이' : L.split.length === 1 ? `${L.split[0]} 부담` : `${L.split.join('·')} 똑같이`;
+  const money2 = (attr, val, label, off) => `<span class="px-amt"><input inputmode="decimal" autocomplete="off" ${attr} value="${esc(gnum(val))}" aria-label="${esc(label)}" placeholder="${label === '금액' ? '금액' : ''}"${off ? ' disabled' : ''}><em>${esc(unit())}</em></span>`;
+  const detail = (L, i) => isPx(L)
+    ? L.people.map((p, k) => `<div class="ln-p"><input class="px-who" data-pw="${i}.${k}" value="${esc(p.who)}" placeholder="받을 사람" autocomplete="off" aria-label="받을 사람">${money2(`data-pa="${i}.${k}"`, p.amt, '금액')}</div>`).join('') + `<button type="button" class="link" data-padd="${i}">+ 사람 추가</button>`
+    : multi ? t.members.map((n, k) => `<div class="ln-p"><label><input type="checkbox" data-lm="${i}.${k}"${who(L).includes(n) ? ' checked' : ''}> ${esc(n)}</label>${money2(`data-ls="${i}.${k}"`, L.shares[n], n + ' 부담 금액', !who(L).includes(n))}</div>`).join('') + '<p class="hint">금액을 비우면 남은 돈을 똑같이, 0이면 부담하지 않아요.</p>' : '';
+  const values = () => lines.forEach((L, i) => {
+    const v = $(`[data-lv="${i}"]`, box); if (v) v.textContent = `${nf(amtOf(i), 2)}${unit()}`;
+    const sm = $(`[data-lt="${i}"]`, box); if (sm) sm.textContent = `${summary(L)} ${L.open ? '▴' : '▾'}`;
+    const inp = i ? $(`[data-la="${i}"]`, box) : null;   // 대리구매는 받을 사람 금액의 합이 그 줄 금액 (칸은 그대로 두고 값만 바꿔서 커서가 끊기지 않게)
+    if (inp) { const lock = isPx(L) && pplSum(L) > 0; inp.disabled = lock; if (lock) inp.value = r6(pplSum(L)); else if (inp.value !== gnum(L.amt)) inp.value = L.amt; }
+  });
+  const draw = () => {
+    box.innerHTML = lines.map((L, i) => `<div class="ln"><select data-lc="${i}" aria-label="분류">${catsFor(t, L.cat).map(c => `<option${c === L.cat ? ' selected' : ''}>${c}</option>`).join('')}</select>${i === 0 ? `<b class="ln-v" data-lv="0"></b>` : money2(`data-la="${i}"`, L.amt, '금액')}${i ? `<button type="button" class="x" data-ld="${i}" aria-label="줄 지우기">✕</button>` : '<span></span>'}<button type="button" class="ln-s" data-lt="${i}"></button></div>${L.open ? `<div class="ln-dt">${detail(L, i)}</div>` : ''}`).join('')
+      + '<div class="ln-ft"><button type="button" class="link" data-ladd>+ 줄 추가</button><button type="button" class="link" data-lone>한 분류로</button></div>';
+    values();
+  };
+  const blank = () => { const used = lines.map(L => L.cat), cat = catsFor(t).find(c => !used.includes(c)) || '기타'; const L = { cat, amt: '', split: [], shares: {}, people: [{ who: '', amt: '' }], open: false }; autoSplit(L); L.open = isPx(L); return L; };
+  const at = v => v.split('.').map(Number);
+  box.oninput = e => {
+    const el = e.target, ds = el.dataset;
+    if (ds.la != null) lines[+ds.la].amt = el.value;
+    else if (ds.pw != null) { const [i, k] = at(ds.pw); lines[i].people[k].who = el.value; }
+    else if (ds.pa != null) { const [i, k] = at(ds.pa); lines[i].people[k].amt = el.value; }
+    else if (ds.ls != null) { const [i, k] = at(ds.ls); lines[i].shares[t.members[k]] = el.value; lines[i].auto = false; }
+    else return;
+    values();
+  };
+  box.onchange = e => {
+    const el = e.target, ds = el.dataset;
+    if (ds.lc != null) { const L = lines[+ds.lc]; L.cat = el.value; autoSplit(L); if (isPx(L)) L.open = true; draw(); }
+    else if (ds.lm != null) {
+      const [i, k] = at(ds.lm), L = lines[i], on = t.members.filter((m, j) => j === k ? el.checked : who(L).includes(m));
+      if (!on.length) { el.checked = true; toast('한 명 이상 골라 주세요.'); return; }
+      L.split = on.length === t.members.length ? [] : on; L.auto = false; draw();
+    }
+  };
+  box.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; const ds = b.dataset;
+    if (ds.lt != null) lines[+ds.lt].open = !lines[+ds.lt].open;
+    else if (ds.ld != null) lines.splice(+ds.ld, 1);
+    else if (ds.padd != null) lines[+ds.padd].people.push({ who: '', amt: '' });
+    else if ('ladd' in ds) lines.push(blank());
+    else if ('lone' in ds) { const first = lines[0]; lines = null; box.innerHTML = ''; onExit(first); return; }
+    else return;
+    draw();
+  };
+  return {
+    enter(first) { lines = [first]; lines.push(blank()); draw(); },
+    refresh() { if (lines) values(); },
+    payer() { if (lines) { lines.forEach(L => { if (L.auto) L.split = [d.payer]; }); draw(); } },
+    people(i) { return lines[i].people.map(p => ({ who: p.who.trim(), amt: parseNum(p.amt) })).filter(p => p.who && p.amt > 0); },
+    build(rec, a) {   // 줄마다 한 건씩. 잘못된 곳이 있으면 안내하고 null
+      const rest = lines.slice(1).map((L, k) => amtOf(k + 1));
+      if (rest.some(v => !(v > 0))) { toast('나눈 줄마다 금액을 적어 주세요.'); return null; }
+      const amts = [r6(a - rest.reduce((p, q) => p + q, 0)), ...rest];
+      if (!(amts[0] > 0)) { toast('나눈 금액의 합은 총액보다 작아야 해요.'); return null; }
+      const out = []; let krwLeft = +rec.krw || 0;
+      for (let i = 0; i < lines.length; i++) {
+        const L = lines[i], amount = amts[i], sh = {}; let sum = 0, n = 0;
+        if (multi && !isPx(L)) for (const m of who(L)) { const v = parseNum(L.shares[m]); if (v >= 0) { sh[m] = v; sum += v; n++; } }
+        if (sum > amount + 0.005 || (n && n === who(L).length && Math.abs(sum - amount) > 0.005)) { toast(`${L.cat} 줄의 부담 금액 합이 그 줄 금액과 맞지 않아요.`); return null; }
+        const r = { ...clone(rec), id: i ? uid('e_') : rec.id, amount, cat: L.cat, split: L.split.length === t.members.length ? [] : [...L.split], photos: i ? [] : rec.photos, ts: (rec.ts || Date.now()) + i };
+        if (n) r.shares = sh; else delete r.shares;
+        if (+rec.krw > 0) { r.krw = i === lines.length - 1 ? krwLeft : Math.round(rec.krw * amount / a); krwLeft -= r.krw; }
+        out.push(r);
+      }
+      return out;
+    },
+  };
+}
 function sheetExpense(t, id) {
   const old = id ? t.expenses.find(e => e.id === id) : null;
   const date0 = old ? old.date : (S.mday && !['all', 'pre', 'post'].includes(S.mday) ? S.mday : defaultDate(t));
@@ -2571,22 +2663,20 @@ function sheetExpense(t, id) {
       <p class="hint">자동 환율은 시장 환율이라 카드사 청구액과 조금 다를 수 있어요. 명세서의 원화 금액을 넣으면 그 금액이 그대로 쓰여요. <a data-ratelink target="_blank" rel="noopener">환율 검색</a></p></div>
     <div class="preview" data-preview aria-live="polite"></div>
     <div class="fld two"><div><label for="f-date">날짜</label><input type="date" id="f-date" value="${esc(d.date)}"></div><div><label for="f-time">시간</label><input type="time" id="f-time" value="${esc(d.time || '')}"></div></div>
-    <div class="fld"><div class="split-top"><span class="fl">분류</span><button type="button" class="mini-btn" data-xs>나누기</button></div>
-      <div data-cats>${catChips(t, d.cat)}</div>
-      <div class="xs-box" data-xbox hidden><label for="f-xamt">다른 분류 금액</label><div class="amt-in"><input id="f-xamt" inputmode="decimal" autocomplete="off" placeholder="0"><span data-xunit></span></div>
-        <div class="chips" data-xcats>${catsFor(t).map(c => `<button type="button" data-v="${c}" aria-pressed="false">${catIc(c, true)}${c}</button>`).join('')}</div>
-        <p class="hint" data-xhint></p><p class="hint">영수증 사진은 원래 기록에만 남아요.</p></div></div>
-    <div class="fld" data-pxbox hidden><span class="fl">대리구매 받을 돈 <small class="muted">나만 보여요</small></span>
+    <div class="fld" data-single><span class="fl">분류</span><div data-cats>${catChips(t, d.cat)}</div>
+      <button type="button" class="link" data-lsplit>+ 여러 분류로 나눠 적기</button></div>
+    <div class="fld" data-lbox hidden><span class="fl">분류별로 나눠 적기</span><div data-lines></div></div>
+    <div class="fld" data-pxbox data-single hidden><span class="fl">대리구매 받을 돈 <small class="muted">나만 보여요</small></span>
       <ul class="px-rows" data-pxrows></ul>
       <button type="button" class="link" data-pxadd>+ 사람 추가</button>
       <p class="hint" data-pxhint></p></div>
     <div class="fld"><label for="f-memo">내용</label><input id="f-memo" value="${esc(d.memo)}" placeholder="예: 라멘 가게" autocomplete="off"></div>
-    <div class="fld"><label for="f-note">자세한 메모</label><textarea id="f-note" style="min-height:70px" placeholder="품목, 번역 등">${esc(d.note || '')}</textarea></div>
+    <details class="fold"><summary>자세한 메모<b>${d.note ? '있음' : '없음'}</b></summary><div class="fld"><label for="f-note">자세한 메모</label><textarea id="f-note" style="min-height:70px" placeholder="품목, 번역 등">${esc(d.note || '')}</textarea></div></details>
     ${multi ? `<div class="fld"><label for="f-payer">낸 사람</label><select id="f-payer">${t.members.map(m => `<option ${m === d.payer ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
-    <div class="fld"><div class="split-top"><span class="fl">같이 쓴 사람</span><button type="button" class="mini-btn" data-sharetog>${d.shareOn ? '똑같이 나누기' : '수기계산'}</button></div><div class="chips" data-split>${t.members.map(m => `<button type="button" data-v="${esc(m)}" aria-pressed="${!d.split.length || d.split.includes(m)}">${esc(m)}</button>`).join('')}</div>
+    <details class="fold" data-single${d.shareOn || d.split.length ? ' open' : ''}><summary>같이 쓴 사람<b>${d.shareOn ? '직접 나눔' : !d.split.length ? '전원 똑같이' : esc(d.split.join('·'))}</b></summary><div class="fld"><div class="split-top"><span class="fl">같이 쓴 사람</span><button type="button" class="mini-btn" data-sharetog>${d.shareOn ? '똑같이 나누기' : '수기계산'}</button></div><div class="chips" data-split>${t.members.map(m => `<button type="button" data-v="${esc(m)}" aria-pressed="${!d.split.length || d.split.includes(m)}">${esc(m)}</button>`).join('')}</div>
     <p class="hint" data-sephint${isSep(d) ? '' : ' hidden'}>따로 계산 분류는 낸 사람이 부담해요. 같이 쓴 사람을 고르면 그 사람들과 정산해요.</p>
-    <div class="sp-box" data-shares hidden></div><p class="hint" data-sharehint></p></div>` : ''}
-    ${attachField('사진·영수증')}
+    <div class="sp-box" data-shares hidden></div><p class="hint" data-sharehint></p></div></details>` : ''}
+    <details class="fold"><summary>사진·영수증<b>${d.photos.length ? `${d.photos.length}장` : '없음'}</b></summary>${attachField('사진·영수증')}</details>
     <div class="sheet-foot">${old ? '<button class="btn danger" data-del>삭제</button>' : ''}<button class="btn primary" data-save>${old ? '수정 저장' : '기록하기'}</button></div>`;
 
   openSheet(html, root => {
@@ -2651,7 +2741,7 @@ function sheetExpense(t, id) {
     $('#f-time', root).oninput = e => { d.time = e.target.value; preview(); };
     $('#f-memo', root).oninput = e => { d.memo = e.target.value; };
     $('#f-note', root).oninput = e => { d.note = e.target.value; };
-    let onCat = () => {}, xrefresh = () => {}, pxShow = () => {};
+    let onCat = () => {}, xrefresh = () => {}, pxShow = () => {}, redrawSplit = () => {}, linePayer = () => {}, lineOn = false;
     const xs = { on: false, cat: '', amt: '' };   // 분류 나누기: 다른 분류로 떼어낼 금액과 분류
     $('[data-cats]', root).onclick = e => { const b = e.target.closest('button'); if (!b) return; d.cat = b.dataset.v; $$('button', e.currentTarget).forEach(x => x.setAttribute('aria-pressed', x === b)); onCat(); xrefresh(); pxShow(); };
     let autoSplit = false;
@@ -2663,7 +2753,7 @@ function sheetExpense(t, id) {
         else if (!isSep(d) && autoSplit) { d.split = []; autoSplit = false; paintSplit(); }
       };
       if (isSep(d) && !old) onCat();
-      $('#f-payer', root).onchange = e => { d.payer = e.target.value; if (autoSplit) { d.split = [d.payer]; paintSplit(); } pxShow(); };
+      $('#f-payer', root).onchange = e => { d.payer = e.target.value; if (autoSplit) { d.split = [d.payer]; paintSplit(); } pxShow(); linePayer(); };
       $('[data-split]', root).onclick = e => {
         const b = e.target.closest('button'); if (!b) return;
         b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
@@ -2700,6 +2790,7 @@ function sheetExpense(t, id) {
       root.addEventListener('input', e => { if (d.shareOn && e.target.id === 'f-amt') hint(); });
       root.addEventListener('click', () => { if (d.shareOn) setTimeout(hint, 0); });
       drawShares();
+      redrawSplit = () => { paintSplit(); drawShares(); };
     }
     bindAttach(root, d.photos, fresh, 'image/*,application/pdf');
 
@@ -2725,16 +2816,6 @@ function sheetExpense(t, id) {
       sync();
     };
 
-    xrefresh = () => {
-      if (!xs.on) return;
-      const unit = d.cur === t.home ? '원' : ci(d.cur).unit.trim();
-      $('[data-xunit]', root).textContent = unit;
-      $$('[data-xcats] button', root).forEach(b => { b.disabled = b.dataset.v === d.cat; b.setAttribute('aria-pressed', b.dataset.v === xs.cat); });
-      const total = parseNum(d.amount) || 0, x = parseNum(xs.amt) || 0;
-      $('[data-xhint]', root).textContent = !(x > 0) ? '다른 분류로 나눌 금액과 분류를 고르면 두 건으로 나눠 기록해요.' : !(total > 0) ? '위에서 총 금액을 먼저 넣어 주세요.'
-        : x >= total ? '나눌 금액은 총액보다 작아야 해요.' : !xs.cat ? '다른 분류를 골라 주세요.'
-        : `${nf(total, 2)}${unit} 중 ${nf(x, 2)}${unit}은 ${xs.cat}, 나머지 ${nf(total - x, 2)}${unit}은 ${d.cat}으로 두 건을 기록해요.`;
-    };
     // 대리구매 받을 돈 (낸 사람에게만 보이는 칸): 청구 환율 + 사람별 금액
     const pxOld = old && PX.list.find(i => i.id === 'e_' + old.id);
     const px = { rate: pxOld && pxOld.rate ? String(pxOld.rate) : '', people: pxOld && (pxOld.people || []).length ? pxOld.people.map(p => ({ who: p.who, amt: String(p.amt) })) : [{ who: '', amt: '' }] };
@@ -2749,7 +2830,7 @@ function sheetExpense(t, id) {
       pxRows.innerHTML = px.people.map((p, i) => `<li class="px-row"><input class="px-who" data-pw="${i}" value="${esc(p.who)}" placeholder="받을 사람" autocomplete="off" aria-label="받을 사람"><span class="px-amt"><input inputmode="decimal" autocomplete="off" data-pa="${i}" value="${esc(gnum(p.amt))}" aria-label="금액"><em></em></span>${px.people.length > 1 ? `<button type="button" class="x" data-pd="${i}" aria-label="지우기">✕</button>` : ''}</li>`).join('');
       pxHint();
     };
-    pxShow = () => { pxBox.hidden = !(d.cat === PROXY_CAT && pxMine(t, d.payer)); if (!pxBox.hidden) pxDraw(); };
+    pxShow = () => { pxBox.hidden = lineOn || !(d.cat === PROXY_CAT && pxMine(t, d.payer)); if (!pxBox.hidden) pxDraw(); };
     pxBox.oninput = e => {
       const el = e.target;
       if (el.dataset.pw != null) px.people[+el.dataset.pw].who = el.value; else if (el.dataset.pa != null) px.people[+el.dataset.pa].amt = el.value; else return;
@@ -2762,10 +2843,20 @@ function sheetExpense(t, id) {
     };
     amt.addEventListener('input', () => { if (!pxBox.hidden) pxHint(); });
     pxShow();
-    $('[data-xs]', root).onclick = () => { xs.on = !xs.on; $('[data-xbox]', root).hidden = !xs.on; if (xs.on) { xrefresh(); $('#f-xamt', root).focus(); } };
-    $('[data-xcats]', root).onclick = e => { const b = e.target.closest('button'); if (!b || b.disabled) return; xs.cat = b.dataset.v; xrefresh(); };
-    $('#f-xamt', root).oninput = e => { xs.amt = e.target.value; xrefresh(); };
-    amt.addEventListener('input', xrefresh);
+    // 여러 분류로 나눠 적기
+    const lbox = $('[data-lbox]', root), singles = () => $$('[data-single]', root);
+    const le = lineEditor($('[data-lines]', root), t, d, first => {   // '한 분류로' 돌아가기: 첫 줄 내용을 되살린다
+      lineOn = false; lbox.hidden = true; singles().forEach(el => { el.hidden = false; });
+      d.cat = first.cat; d.split = first.split; d.shares = first.shares; d.shareOn = Object.values(first.shares).some(v => String(v).trim()); px.people = first.people;
+      $$('[data-cats] button', root).forEach(x => x.setAttribute('aria-pressed', x.dataset.v === d.cat)); redrawSplit(); pxShow();
+    });
+    $('[data-lsplit]', root).onclick = () => {
+      lineOn = true; lbox.hidden = false; singles().forEach(el => { el.hidden = true; });
+      le.enter({ cat: d.cat, amt: '', split: [...d.split], shares: d.shareOn ? { ...d.shares } : {}, people: px.people, open: d.cat === PROXY_CAT, auto: autoSplit });
+      d.shareOn = false; d.shares = {};
+    };
+    linePayer = () => le.payer();
+    amt.addEventListener('input', () => le.refresh());
     $('[data-save]', root).onclick = () => {
       const a = parseNum(d.amount);
       if (!(a > 0)) { toast('금액을 입력해 주세요.'); amt.focus(); return; }
@@ -2789,27 +2880,16 @@ function sheetExpense(t, id) {
         rec.krw = k > 0 ? Math.round(k) : null;
         t.lastRate[d.cur] = { rate: rec.rate, per: rec.per };
       } else rec.method = 'cash';
-      // 분류 나누기: 한 번에 결제한 돈을 두 건으로 (금액·원화 청구액·수기나눔 금액을 비율대로 나눈다. 사진은 원래 기록에만)
-      let sib = null;
-      const xv = xs.on ? parseNum(xs.amt) : 0;
-      if (xv > 0) {
-        if (!(xv < a)) { toast('나눌 금액은 총액보다 작아야 해요.'); $('#f-xamt', root).focus(); return; }
-        if (!xs.cat || xs.cat === d.cat) { toast('다른 분류를 골라 주세요.'); return; }
-        const k = xv / a, scale = (o, f) => o && Object.fromEntries(Object.entries(o).map(([n, v]) => [n, r6(v * f)]));
-        sib = { ...clone(rec), id: uid('e_'), amount: xv, cat: xs.cat, photos: [], ts: (rec.ts || Date.now()) + 1 };
-        if (rec.krw) { const km = Math.round(rec.krw * (1 - k)); sib.krw = rec.krw - km; rec.krw = km; }
-        if (rec.shares) { sib.shares = scale(rec.shares, k); rec.shares = scale(rec.shares, 1 - k); }
-        if (autoSplit && !isSep(sib)) sib.split = [];   // 따로 계산 분류 때문에 '낸 사람만'으로 맞춘 것은 새 분류에 가져가지 않는다
-        rec.amount = r6(a - xv);
-      }
-      const i = t.expenses.findIndex(e => e.id === rec.id);
-      if (i >= 0) t.expenses[i] = rec; else t.expenses.push(rec);
-      if (sib) t.expenses.push(sib);
-      // 대리구매 받을 사람: 낸 사람의 나만 보는 곳에 저장 (분류가 바뀌었거나 사람을 모두 지우면 같이 지운다)
-      { const pid = 'e_' + rec.id, ok = px.people.map(p => ({ who: p.who.trim(), amt: parseNum(p.amt) })).filter(p => p.who && p.amt > 0);
-        if (rec.cat === PROXY_CAT && pxMine(t, rec.payer)) { if (ok.length) PX.put({ id: pid, kind: 'px', rate: parseNum(px.rate) > 0 ? parseNum(px.rate) : 0, people: ok, ts: Date.now() }); else PX.del(pid); }
-        else if (rec.cat !== PROXY_CAT) PX.del(pid); }
-      saved = true; Store.save(t); S.openExp = rec.id; closeSheet(); render(); toast(sib ? '두 건으로 나눠 기록했어요' : old ? '고쳤어요' : '기록했어요');
+      const recs = lineOn ? le.build(rec, a) : [rec]; if (!recs) return;
+      const single = px.people.map(p => ({ who: p.who.trim(), amt: parseNum(p.amt) })).filter(p => p.who && p.amt > 0);
+      recs.forEach((r, k) => {
+        const j = t.expenses.findIndex(e => e.id === r.id); if (j >= 0) t.expenses[j] = r; else t.expenses.push(r);
+        // 대리구매 받을 사람: 낸 사람의 나만 보는 곳에 저장 (분류가 바뀌었거나 사람을 모두 지우면 같이 지운다)
+        const pid = 'e_' + r.id, ppl = lineOn ? le.people(k) : single;
+        if (r.cat === PROXY_CAT && pxMine(t, r.payer)) { if (ppl.length) PX.put({ id: pid, kind: 'px', rate: k === 0 && parseNum(px.rate) > 0 ? parseNum(px.rate) : 0, people: ppl, ts: Date.now() }); else PX.del(pid); }
+        else if (r.cat !== PROXY_CAT) PX.del(pid);
+      });
+      saved = true; Store.save(t); S.openExp = rec.id; closeSheet(); render(); toast(recs.length > 1 ? `${recs.length}건으로 나눠 기록했어요` : old ? '고쳤어요' : '기록했어요');
     };
     const del = $('[data-del]', root);
     if (del) del.onclick = () => armConfirm(del, '한 번 더 누르면 삭제', () => {
