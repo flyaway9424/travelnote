@@ -1582,7 +1582,15 @@ function pxBills(t, L) {
 // 낸 사람별 대리구매 받을 돈 합계 (정산 표의 '└ 대리구매' 줄용: 나만 보는 기록이라 낸 사람 화면에만 생긴다)
 function pxByPayer(t, L) {
   const out = {};
-  for (const b of pxBills(t, L)) { const p = b.lines[0].payer, o = out[p] || (out[p] = { due: 0, got: 0, left: 0 }); o.due += b.due; o.got += b.got; o.left += b.left; }
+  for (const b of pxBills(t, L)) { const p = b.lines[0].payer, o = out[p] || (out[p] = { due: 0, got: 0, left: 0, actual: 0, cost: 0 }); o.due += b.due; o.got += b.got; o.left += b.left; o.actual += b.actual; }
+  for (const x of t.expenses) {   // 낸 사람 부담으로 잡힌 대리구매에 실제로 나간 돈
+    const p = x.payer || t.members[0], only = x.split && x.split.length ? x.split.length === 1 && x.split[0] === p : !(x.shares && Object.keys(x.shares).length);
+    if (out[p] && x.cat === PROXY_CAT && only) out[p].cost += L.exp[x.id].krw;
+  }
+  for (const o of Object.values(out)) {
+    const fee = o.due - o.cost;
+    o.note = o.cost - o.actual >= 5 ? `받을 사람 안 적은 금액 ${won(o.cost - o.actual)}` : fee > 0 ? `수수료 ${won(fee)} 포함` : fee < 0 ? `실제보다 ${won(-fee)} 적게 청구` : '';
+  }
   return out;
 }
 document.addEventListener('change', e => {   // 정산 탭의 청구 환율 칸
@@ -1899,8 +1907,8 @@ async function sheetSettle(t, mode) {
 function settleHtml(t, L) {
   if (t.members.length < 2) return `<p class="empty">함께 가는 사람을 <button class="link" data-act="tripSettings">여행 설정</button>에서 추가하면, 누가 누구에게 얼마를 보내면 되는지 계산해 드려요.</p>`;
   const pxp = pxByPayer(t, L);
-  const rows = Object.entries(L.members).map(([n, v]) => { const net = netOf(v), io = (v.sent ? '보냄 ' + won(v.sent) : '') + (v.sent && v.recv ? ' · ' : '') + (v.recv ? '받음 ' + won(v.recv) : ''), q = pxp[n], sub = q ? `<tr class="px-sub"><td>└ 대리구매</td><td></td><td>${won(q.due)}</td><td class="${q.left > 0 ? 'plus' : ''}">${q.left > 0 ? '받을 돈 ' + won(q.left) : '완료 ✓'}${q.got ? `<br><small class="settle-io">받음 ${won(q.got)}</small>` : ''}</td></tr>` : '';
-    return `<tr><td>${esc(n)}</td><td>${won(v.paid)}</td><td>${won(v.share - (q ? q.due : 0))}</td><td class="${net > 0 ? 'plus' : net < 0 ? 'minus' : ''}">${net > 0 ? '받을 돈 ' + won(net) : net < 0 ? '보낼 돈 ' + won(-net) : io ? '완료 ✓' : '없음'}${io ? `<br><small class="settle-io">${io}</small>` : ''}</td></tr>${sub}`; }).join('');
+  const rows = Object.entries(L.members).map(([n, v]) => { const net = netOf(v), io = (v.sent ? '보냄 ' + won(v.sent) : '') + (v.sent && v.recv ? ' · ' : '') + (v.recv ? '받음 ' + won(v.recv) : ''), q = pxp[n], sub = q ? `<tr class="px-sub"><td>└ 대리구매</td><td></td><td>${won(q.cost)}</td><td class="${q.left > 0 ? 'plus' : ''}">${q.left > 0 ? '받을 돈 ' + won(q.left) : '완료 ✓'}${q.got ? `<br><small class="settle-io">받음 ${won(q.got)}</small>` : ''}${q.note ? `<br><small class="settle-io">${q.note}</small>` : ''}</td></tr>` : '';
+    return `<tr><td>${esc(n)}</td><td>${won(v.paid)}</td><td>${won(v.share - (q ? q.cost : 0))}</td><td class="${net > 0 ? 'plus' : net < 0 ? 'minus' : ''}">${net > 0 ? '받을 돈 ' + won(net) : net < 0 ? '보낼 돈 ' + won(-net) : io ? '완료 ✓' : '없음'}${io ? `<br><small class="settle-io">${io}</small>` : ''}</td></tr>${sub}`; }).join('');
   // 입금 기록이 하나라도 있으면 진행 상태를 보여 준다 (남은 돈 0 = 정산 완료, 지출이 더 생기면 다시 '정산 중')
   const left = L.transfers.reduce((s, x) => s + x.krw, 0), all = L.settled + left;
   // 입금 내역은 접어 두고 '입금 내역 ›'을 눌러야 열린다
