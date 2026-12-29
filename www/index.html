@@ -798,10 +798,16 @@ body{-webkit-font-smoothing:antialiased}
 .ln{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
 .fld .ln select{width:auto;min-height:0;padding:6px 8px;font-weight:600}.ln .px-amt,.ln-v{justify-self:end}.ln-v{font-weight:700}
 .ln-s{grid-column:1/4;justify-self:start;border:0;background:none;padding:0;font:inherit;font-size:.82rem;color:var(--ink-2)}
-.ln-dt{padding:4px 0 8px 10px;border-bottom:1px solid var(--line)}.ln-p{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0}
+.ln-dt{margin:8px 0;padding:6px 12px 10px;border-radius:12px;background:var(--surface-2)}.ln-p{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0}
 .ln-p input[type=checkbox]{width:20px;height:20px;accent-color:var(--green);vertical-align:middle}.ln-ft{display:flex;justify-content:space-between;margin-top:6px}
 .fold summary{display:flex;justify-content:space-between;gap:10px;padding:13px 0;border-bottom:1px solid var(--line);cursor:pointer;list-style:none;font-size:.9rem;color:var(--ink-2)}
 .fold summary::-webkit-details-marker{display:none}.fold summary b{color:var(--ink);font-weight:600}.fold summary b::after{content:' ›'}.fold[open] summary b::after{content:' ▾'}.fold[open] summary{margin-bottom:8px}
+.pr{padding:6px 0;border-bottom:1px solid var(--line)}.pr:last-of-type{border-bottom:0}
+.pr-a{display:flex;align-items:center;gap:8px}.fld .pr-a .px-who{flex:1;min-width:0;width:auto}.pr .px-amt{flex:none;white-space:nowrap}.fld .pr .px-amt input{width:5em}
+.pr-b{display:flex;align-items:baseline;gap:6px;margin-top:4px;font-size:.82rem;color:var(--ink-2)}
+.fld .pr-b input{width:4.5em;min-height:0;text-align:right;font-weight:600;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:2px;color:var(--ink)}.pr-b b{margin-left:auto;font-size:.9rem;color:var(--ink)}
+.fld .pr .x,.fld .ln .x{flex:none;border:0;background:none;padding:4px 6px;min-height:0;color:var(--ink-2);font-size:1rem}
+.px-rows .pr{border-bottom:0}
 .cat-grp{gap:6px}.chips.cat-grp button{padding:6px 12px 6px 8px;font-size:.92rem;min-height:0}
 .sep-lbl{margin:10px 0 6px;font-size:.78rem;color:var(--ink-2)}
 .st-card{margin-top:14px;padding:16px 16px 14px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
@@ -1557,9 +1563,11 @@ function pxBills(t, L) {
     if (!String(it.id).startsWith('e_')) continue;
     const x = t.expenses.find(e => 'e_' + e.id === it.id), r = x && L.exp[x.id];
     if (!x || x.cat !== PROXY_CAT || !r) continue;   // 지출이 지워졌거나 분류가 바뀌면 계산에서 빠진다
-    const unit = r.krw / (+x.amount || 1), rate = x.cur in cfg ? cfg[x.cur] : (+it.rate || 0), useRate = rate > 0 && x.cur !== t.home;   // 정산 탭 환율이 우선, 없으면 예전 입력값
+    const unit = r.krw / (+x.amount || 1);   // 정산 탭 환율이 우선, 없으면 예전 입력값
     for (const p of it.people || []) {
       const a = +p.amt || 0; if (!(a > 0) || !p.who) continue;
+      // 청구 환율은 사람 줄마다. 예전 기록은 지출에 적어 둔 환율을 쓴다
+      const rate = p.rate != null ? +p.rate || 0 : +it.rate || cfg[x.cur] || 0, useRate = rate > 0 && x.cur !== t.home;
       const actual = Math.round(a * unit), due = useRate ? Math.round(a * rate) : actual, b = get(p.who);
       b.actual += actual; b.calc += due; b.lines.push({ memo: x.memo || '', date: x.date || '', cur: x.cur, amt: a, actual, due, rate: useRate ? rate : 0, payer: x.payer || t.members[0] });
     }
@@ -1581,13 +1589,17 @@ document.addEventListener('change', e => {   // 정산 탭의 청구 환율 칸
   const el = e.target, c = el && el.dataset && el.dataset.pxcfg; if (!c) return;
   const v = parseNum(el.value); PX.put({ id: 'c_' + c, kind: 'cfg', cur: c, rate: v > 0 ? v : 0, ts: Date.now() }); render();
 });
+// 사람 줄: 이름·금액, 외화면 아래에 청구 환율과 받을 원화
+const pxDue = (p, foreign) => { const a = parseNum(p.amt), r = parseNum(p.rate); return a > 0 && (!foreign || r > 0) ? `= ${won(foreign ? a * r : a)}` : ''; };
+const pxRowHtml = (p, key, unit, foreign, canDel) => `<div class="pr"><div class="pr-a"><input class="px-who" data-pw="${key}" value="${esc(p.who)}" placeholder="받을 사람" autocomplete="off" aria-label="받을 사람"><span class="px-amt"><input inputmode="decimal" autocomplete="off" data-pa="${key}" value="${esc(gnum(p.amt))}" placeholder="금액" aria-label="금액"><em>${esc(unit)}</em></span>${canDel ? `<button type="button" class="x" data-pd="${key}" aria-label="지우기">✕</button>` : ''}</div>${foreign ? `<div class="pr-b"><span>청구 환율</span><input inputmode="decimal" autocomplete="off" data-pr="${key}" value="${esc(gnum(p.rate))}" placeholder="예) 175" aria-label="청구 환율"><span>원</span><b data-pdue="${key}">${pxDue(p, foreign)}</b></div>` : ''}</div>`;
+const pxLastRate = () => { for (const it of PX.list.filter(i => String(i.id).startsWith('e_')).sort((a, b) => (b.ts || 0) - (a.ts || 0))) { const p = (it.people || []).slice().reverse().find(q => +q.rate > 0); if (p) return String(p.rate); if (+it.rate > 0) return String(it.rate); } return ''; };
+const pxClean = list => list.map(p => ({ who: p.who.trim(), amt: parseNum(p.amt), rate: parseNum(p.rate) > 0 ? parseNum(p.rate) : 0 })).filter(p => p.who && p.amt > 0);
 const pxFee = b => b.fee ? ` ${b.fee > 0 ? '+' : '-'} 수수료 ${won(Math.abs(b.fee))}` : '';
 function pxSection(t, L) {
   const bills = pxBills(t, L); if (!bills.length) return '';
-  const curs = [...new Set(bills.flatMap(b => b.lines.map(l => l.cur)).filter(c => c !== t.home))], rateOf = c => (bills.flatMap(b => b.lines).find(l => l.cur === c && l.rate) || {}).rate || '';
+
   const np = PX.list.filter(i => String(i.id).startsWith('r_')).length;
   return `<section class="stat"><h3>대리구매 받을 돈<small class="muted"> 나만 보여요</small></h3>
-    ${curs.map(c => `<label class="px-cfg">청구 환율 <span>1 ${esc(ci(c).name)} =</span><input inputmode="decimal" autocomplete="off" data-pxcfg="${esc(c)}" value="${esc(gnum(rateOf(c)))}" placeholder="예) 175" aria-label="청구 환율"><span>원</span></label>`).join('')}
     <ul class="transfers">${bills.map(b => `<li class="px-li" role="button" tabindex="0" data-act="pxBill" data-who="${esc(b.who)}"><span><b>${esc(b.who)}</b><small>실제 ${won(b.actual)}${pxFee(b)}</small></span><span class="px-r"><b>${won(b.due)}</b><small${b.left <= 0 ? ' class="px-ok"' : ''}>${b.left > 0 ? (b.got ? `받음 ${won(b.got)} · 남음 ${won(b.left)}` : '아직 못 받았어요') : b.left < 0 ? `${won(-b.left)} 더 받았어요` : '받음 완료'}</small></span></li>`).join('')}</ul>
     <div class="px-pay"><button type="button" class="btn small" data-act="pxRecv">받은 돈 기록</button>${np ? `<button type="button" class="link" data-act="pxList">받은 내역 ${np}건 ›</button>` : ''}</div>
     <p class="hint" style="margin-top:6px">사람 줄을 누르면 그 사람에게 보낼 정산표를 만들어요.</p></section>`;
@@ -2556,7 +2568,7 @@ function previewExp(t, d) {
 function lineEditor(box, t, d, onExit) {
   let lines = null; const multi = t.members.length > 1, unit = () => d.cur === t.home ? '원' : d.cur;
   const isPx = L => L.cat === PROXY_CAT && pxMine(t, d.payer), pplSum = L => L.people.reduce((n, p) => n + (parseNum(p.amt) || 0), 0);
-  const amtOf = i => i ? (isPx(lines[i]) && pplSum(lines[i]) > 0 ? r6(pplSum(lines[i])) : parseNum(lines[i].amt) || 0)
+  const amtOf = i => i ? (isPx(lines[i]) ? r6(pplSum(lines[i])) : parseNum(lines[i].amt) || 0)
     : r6((parseNum(d.amount) || 0) - lines.slice(1).reduce((n, L, k) => n + amtOf(k + 1), 0));
   const who = L => L.split.length ? L.split : t.members;
   const autoSplit = L => {   // 따로 계산 분류는 낸 사람 부담이 기본
@@ -2565,30 +2577,28 @@ function lineEditor(box, t, d, onExit) {
   };
   const typed = (L, n) => String(L.shares[n] ?? '').trim() !== '';
   const summary = L => isPx(L) ? `받을 사람 ${L.people.filter(p => p.who.trim()).length}명` : !multi ? ''
-    : who(L).some(n => typed(L, n)) ? who(L).map(n => typed(L, n) ? `${n} ${nf(parseNum(L.shares[n]) || 0, 2)}${unit()}` : n).join(' · ')
+    : who(L).some(n => typed(L, n)) ? who(L).filter(n => typed(L, n)).map(n => `${n} ${nf(parseNum(L.shares[n]) || 0, 2)}${unit()}`).join(' · ')
     : !L.split.length ? '전원 똑같이' : L.split.length === 1 ? `${L.split[0]} 부담` : `${L.split.join('·')} 똑같이`;
   const money2 = (attr, val, label, off) => `<span class="px-amt"><input inputmode="decimal" autocomplete="off" ${attr} value="${esc(gnum(val))}" aria-label="${esc(label)}" placeholder="${label === '금액' ? '금액' : ''}"${off ? ' disabled' : ''}><em>${esc(unit())}</em></span>`;
   const detail = (L, i) => isPx(L)
-    ? L.people.map((p, k) => `<div class="ln-p"><input class="px-who" data-pw="${i}.${k}" value="${esc(p.who)}" placeholder="받을 사람" autocomplete="off" aria-label="받을 사람">${money2(`data-pa="${i}.${k}"`, p.amt, '금액')}</div>`).join('') + `<button type="button" class="link" data-padd="${i}">+ 사람 추가</button>`
+    ? L.people.map((p, k) => pxRowHtml(p, `${i}.${k}`, unit(), d.cur !== t.home, L.people.length > 1)).join('') + `<button type="button" class="link" data-padd="${i}">+ 사람 추가</button>`
     : multi ? t.members.map((n, k) => `<div class="ln-p"><label><input type="checkbox" data-lm="${i}.${k}"${who(L).includes(n) ? ' checked' : ''}> ${esc(n)}</label>${money2(`data-ls="${i}.${k}"`, L.shares[n], n + ' 부담 금액', !who(L).includes(n))}</div>`).join('') + '<p class="hint">금액을 비우면 남은 돈을 똑같이, 0이면 부담하지 않아요.</p>' : '';
   const values = () => lines.forEach((L, i) => {
-    const v = $(`[data-lv="${i}"]`, box); if (v) v.textContent = `${nf(amtOf(i), 2)}${unit()}`;
+    const v = $(`[data-lv="${i}"]`, box); if (v) v.textContent = i && !amtOf(i) ? '' : `${nf(amtOf(i), 2)}${unit()}`;
     const sm = $(`[data-lt="${i}"]`, box); if (sm) sm.textContent = `${summary(L)} ${L.open ? '▴' : '▾'}`;
-    const inp = i ? $(`[data-la="${i}"]`, box) : null;   // 대리구매는 받을 사람 금액의 합이 그 줄 금액 (칸은 그대로 두고 값만 바꿔서 커서가 끊기지 않게)
-    if (inp) { const lock = isPx(L) && pplSum(L) > 0; inp.disabled = lock; if (lock) inp.value = r6(pplSum(L)); else if (inp.value !== gnum(L.amt)) inp.value = L.amt; }
   });
   const draw = () => {
-    box.innerHTML = lines.map((L, i) => `<div class="ln"><select data-lc="${i}" aria-label="분류">${catsFor(t, L.cat).map(c => `<option${c === L.cat ? ' selected' : ''}>${c}</option>`).join('')}</select>${i === 0 ? `<b class="ln-v" data-lv="0"></b>` : money2(`data-la="${i}"`, L.amt, '금액')}${i ? `<button type="button" class="x" data-ld="${i}" aria-label="줄 지우기">✕</button>` : '<span></span>'}<button type="button" class="ln-s" data-lt="${i}"></button></div>${L.open ? `<div class="ln-dt">${detail(L, i)}</div>` : ''}`).join('')
+    box.innerHTML = lines.map((L, i) => `<div class="ln"><select data-lc="${i}" aria-label="분류">${catsFor(t, L.cat).map(c => `<option${c === L.cat ? ' selected' : ''}>${c}</option>`).join('')}</select>${i === 0 || isPx(L) ? `<b class="ln-v" data-lv="${i}"></b>` : money2(`data-la="${i}"`, L.amt, '금액')}${i ? `<button type="button" class="x" data-ld="${i}" aria-label="줄 지우기">✕</button>` : '<span></span>'}<button type="button" class="ln-s" data-lt="${i}"></button></div>${L.open ? `<div class="ln-dt">${detail(L, i)}</div>` : ''}`).join('')
       + '<div class="ln-ft"><button type="button" class="link" data-ladd>+ 줄 추가</button><button type="button" class="link" data-lone>한 분류로</button></div>';
     values();
   };
-  const blank = () => { const used = lines.map(L => L.cat), cat = catsFor(t).find(c => !used.includes(c)) || '기타'; const L = { cat, amt: '', split: [], shares: {}, people: [{ who: '', amt: '' }], open: false }; autoSplit(L); L.open = isPx(L); return L; };
+  const blank = () => { const used = lines.map(L => L.cat), cat = catsFor(t).find(c => !used.includes(c)) || '기타'; const L = { cat, amt: '', split: [], shares: {}, people: [{ who: '', amt: '', rate: pxLastRate() }], open: false }; autoSplit(L); L.open = isPx(L); return L; };
   const at = v => v.split('.').map(Number);
   box.oninput = e => {
     const el = e.target, ds = el.dataset;
     if (ds.la != null) lines[+ds.la].amt = el.value;
     else if (ds.pw != null) { const [i, k] = at(ds.pw); lines[i].people[k].who = el.value; }
-    else if (ds.pa != null) { const [i, k] = at(ds.pa); lines[i].people[k].amt = el.value; }
+    else if (ds.pa != null || ds.pr != null) { const key = ds.pa ?? ds.pr, [i, k] = at(key), p = lines[i].people[k]; if (ds.pa != null) p.amt = el.value; else p.rate = el.value; const due = $(`[data-pdue="${key}"]`, box); if (due) due.textContent = pxDue(p, d.cur !== t.home); }
     else if (ds.ls != null) { const [i, k] = at(ds.ls); lines[i].shares[t.members[k]] = el.value; lines[i].auto = false; }
     else return;
     values();
@@ -2606,17 +2616,23 @@ function lineEditor(box, t, d, onExit) {
     const b = e.target.closest('button'); if (!b) return; const ds = b.dataset;
     if (ds.lt != null) lines[+ds.lt].open = !lines[+ds.lt].open;
     else if (ds.ld != null) lines.splice(+ds.ld, 1);
-    else if (ds.padd != null) lines[+ds.padd].people.push({ who: '', amt: '' });
+    else if (ds.padd != null) { const ps = lines[+ds.padd].people; ps.push({ who: '', amt: '', rate: (ps.at(-1) || {}).rate || pxLastRate() }); }
+    else if (ds.pd != null) { const [i, k] = at(ds.pd); lines[i].people.splice(k, 1); }
     else if ('ladd' in ds) lines.push(blank());
     else if ('lone' in ds) { const first = lines[0]; lines = null; box.innerHTML = ''; onExit(first); return; }
     else return;
     draw();
   };
   return {
-    enter(first) { lines = [first]; lines.push(blank()); draw(); },
+    enter(first) {
+      // 한 사람이 전액이라고 적어 둔 직접 나눔은 '그 사람 부담'으로 바꾼다 (줄을 나누면 금액이 달라지므로)
+      const typedN = t.members.filter(n => typed(first, n));
+      if (typedN.length === 1 && parseNum(first.shares[typedN[0]]) >= (parseNum(d.amount) || 0)) { first.split = [typedN[0]]; first.shares = {}; }
+      lines = [first]; lines.push(blank()); draw();
+    },
     refresh() { if (lines) values(); },
     payer() { if (lines) { lines.forEach(L => { if (L.auto) L.split = [d.payer]; }); draw(); } },
-    people(i) { return lines[i].people.map(p => ({ who: p.who.trim(), amt: parseNum(p.amt) })).filter(p => p.who && p.amt > 0); },
+    people(i) { return pxClean(lines[i].people); },
     build(rec, a) {   // 줄마다 한 건씩. 잘못된 곳이 있으면 안내하고 null
       const rest = lines.slice(1).map((L, k) => amtOf(k + 1));
       if (rest.some(v => !(v > 0))) { toast('나눈 줄마다 금액을 적어 주세요.'); return null; }
@@ -2673,7 +2689,7 @@ function sheetExpense(t, id) {
     <div class="fld"><label for="f-memo">내용</label><input id="f-memo" value="${esc(d.memo)}" placeholder="예: 라멘 가게" autocomplete="off"></div>
     <details class="fold"><summary>자세한 메모<b>${d.note ? '있음' : '없음'}</b></summary><div class="fld"><label for="f-note">자세한 메모</label><textarea id="f-note" style="min-height:70px" placeholder="품목, 번역 등">${esc(d.note || '')}</textarea></div></details>
     ${multi ? `<div class="fld"><label for="f-payer">낸 사람</label><select id="f-payer">${t.members.map(m => `<option ${m === d.payer ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
-    <details class="fold" data-single${d.shareOn || d.split.length ? ' open' : ''}><summary>같이 쓴 사람<b>${d.shareOn ? '직접 나눔' : !d.split.length ? '전원 똑같이' : esc(d.split.join('·'))}</b></summary><div class="fld"><div class="split-top"><span class="fl">같이 쓴 사람</span><button type="button" class="mini-btn" data-sharetog>${d.shareOn ? '똑같이 나누기' : '수기계산'}</button></div><div class="chips" data-split>${t.members.map(m => `<button type="button" data-v="${esc(m)}" aria-pressed="${!d.split.length || d.split.includes(m)}">${esc(m)}</button>`).join('')}</div>
+    <details class="fold" data-single${d.shareOn ? ' open' : ''}><summary>같이 쓴 사람<b>${d.shareOn ? '직접 나눔' : !d.split.length ? '전원 똑같이' : esc(d.split.join('·'))}</b></summary><div class="fld"><div class="split-top"><span></span><button type="button" class="mini-btn" data-sharetog>${d.shareOn ? '똑같이 나누기' : '수기계산'}</button></div><div class="chips" data-split>${t.members.map(m => `<button type="button" data-v="${esc(m)}" aria-pressed="${!d.split.length || d.split.includes(m)}">${esc(m)}</button>`).join('')}</div>
     <p class="hint" data-sephint${isSep(d) ? '' : ' hidden'}>따로 계산 분류는 낸 사람이 부담해요. 같이 쓴 사람을 고르면 그 사람들과 정산해요.</p>
     <div class="sp-box" data-shares hidden></div><p class="hint" data-sharehint></p></div></details>` : ''}
     <details class="fold"><summary>사진·영수증<b>${d.photos.length ? `${d.photos.length}장` : '없음'}</b></summary>${attachField('사진·영수증')}</details>
@@ -2818,7 +2834,7 @@ function sheetExpense(t, id) {
 
     // 대리구매 받을 돈 (낸 사람에게만 보이는 칸): 청구 환율 + 사람별 금액
     const pxOld = old && PX.list.find(i => i.id === 'e_' + old.id);
-    const px = { rate: pxOld && pxOld.rate ? String(pxOld.rate) : '', people: pxOld && (pxOld.people || []).length ? pxOld.people.map(p => ({ who: p.who, amt: String(p.amt) })) : [{ who: '', amt: '' }] };
+    const px = { rate: pxOld && pxOld.rate ? String(pxOld.rate) : '', people: pxOld && (pxOld.people || []).length ? pxOld.people.map(p => ({ who: p.who, amt: String(p.amt), rate: String((p.rate != null ? p.rate : pxOld.rate) || '') })) : [{ who: '', amt: '', rate: pxLastRate() }] };
     const pxBox = $('[data-pxbox]', root), pxRows = $('[data-pxrows]', root), pxHintEl = $('[data-pxhint]', root), pxUnit = () => d.cur === t.home ? '원' : d.cur;
     const pxHint = () => {
       $$('[data-pxrows] em', root).forEach(el => { el.textContent = pxUnit(); });
@@ -2827,19 +2843,21 @@ function sheetExpense(t, id) {
         : `합계 ${nf(sum, 2)}${pxUnit()}${total > 0 ? ` / 지출 ${nf(total, 2)}${pxUnit()}` : ''}${total > 0 && sum > total + 0.005 ? ' (사람별 합이 지출보다 커요)' : ''}`;
     };
     const pxDraw = () => {
-      pxRows.innerHTML = px.people.map((p, i) => `<li class="px-row"><input class="px-who" data-pw="${i}" value="${esc(p.who)}" placeholder="받을 사람" autocomplete="off" aria-label="받을 사람"><span class="px-amt"><input inputmode="decimal" autocomplete="off" data-pa="${i}" value="${esc(gnum(p.amt))}" aria-label="금액"><em></em></span>${px.people.length > 1 ? `<button type="button" class="x" data-pd="${i}" aria-label="지우기">✕</button>` : ''}</li>`).join('');
+      pxRows.innerHTML = px.people.map((p, i) => `<li>${pxRowHtml(p, i, pxUnit(), d.cur !== t.home, px.people.length > 1)}</li>`).join('');
       pxHint();
     };
     pxShow = () => { pxBox.hidden = lineOn || !(d.cat === PROXY_CAT && pxMine(t, d.payer)); if (!pxBox.hidden) pxDraw(); };
     pxBox.oninput = e => {
       const el = e.target;
-      if (el.dataset.pw != null) px.people[+el.dataset.pw].who = el.value; else if (el.dataset.pa != null) px.people[+el.dataset.pa].amt = el.value; else return;
+      const key = el.dataset.pw ?? el.dataset.pa ?? el.dataset.pr; if (key == null) return;
+      const p = px.people[+key]; if (el.dataset.pw != null) p.who = el.value; else if (el.dataset.pa != null) p.amt = el.value; else p.rate = el.value;
+      const due = $(`[data-pdue="${key}"]`, root); if (due) due.textContent = pxDue(p, d.cur !== t.home);
       pxHint();
     };
     pxBox.onclick = e => {
-      if (e.target.closest('[data-pxadd]')) { px.people.push({ who: '', amt: '' }); pxDraw(); const last = $$('.px-who', pxRows).pop(); if (last) last.focus(); return; }
+      if (e.target.closest('[data-pxadd]')) { px.people.push({ who: '', amt: '', rate: (px.people.at(-1) || {}).rate || pxLastRate() }); pxDraw(); const last = $$('.px-who', pxRows).pop(); if (last) last.focus(); return; }
       const del = e.target.closest('[data-pd]'); if (!del) return;
-      px.people.splice(+del.dataset.pd, 1); if (!px.people.length) px.people.push({ who: '', amt: '' }); pxDraw();
+      px.people.splice(+del.dataset.pd, 1); if (!px.people.length) px.people.push({ who: '', amt: '', rate: pxLastRate() }); pxDraw();
     };
     amt.addEventListener('input', () => { if (!pxBox.hidden) pxHint(); });
     pxShow();
@@ -2881,12 +2899,12 @@ function sheetExpense(t, id) {
         t.lastRate[d.cur] = { rate: rec.rate, per: rec.per };
       } else rec.method = 'cash';
       const recs = lineOn ? le.build(rec, a) : [rec]; if (!recs) return;
-      const single = px.people.map(p => ({ who: p.who.trim(), amt: parseNum(p.amt) })).filter(p => p.who && p.amt > 0);
+      const single = pxClean(px.people);
       recs.forEach((r, k) => {
         const j = t.expenses.findIndex(e => e.id === r.id); if (j >= 0) t.expenses[j] = r; else t.expenses.push(r);
         // 대리구매 받을 사람: 낸 사람의 나만 보는 곳에 저장 (분류가 바뀌었거나 사람을 모두 지우면 같이 지운다)
         const pid = 'e_' + r.id, ppl = lineOn ? le.people(k) : single;
-        if (r.cat === PROXY_CAT && pxMine(t, r.payer)) { if (ppl.length) PX.put({ id: pid, kind: 'px', rate: k === 0 && parseNum(px.rate) > 0 ? parseNum(px.rate) : 0, people: ppl, ts: Date.now() }); else PX.del(pid); }
+        if (r.cat === PROXY_CAT && pxMine(t, r.payer)) { if (ppl.length) PX.put({ id: pid, kind: 'px', rate: 0, people: ppl, ts: Date.now() }); else PX.del(pid); }
         else if (r.cat !== PROXY_CAT) PX.del(pid);
       });
       saved = true; Store.save(t); S.openExp = rec.id; closeSheet(); render(); toast(recs.length > 1 ? `${recs.length}건으로 나눠 기록했어요` : old ? '고쳤어요' : '기록했어요');
